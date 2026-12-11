@@ -19,7 +19,6 @@ export default function DataTable({ data }: DataTableProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const rowsPerPage = 10;
 
-  // Marca registros duplicados según Submission ID
   const rowsWithDuplicateStatus = useMemo(() => {
     const seenIds = new Set<string>();
     return data.map((row, idx) => {
@@ -34,7 +33,6 @@ export default function DataTable({ data }: DataTableProps) {
     });
   }, [data]);
 
-  // Aplica filtros de búsqueda, interés en próxima edición y deduplicación
   const filteredRows = useMemo(() => {
     let result = rowsWithDuplicateStatus;
 
@@ -127,7 +125,6 @@ export default function DataTable({ data }: DataTableProps) {
 
   return (
     <div className="bg-white py-5 mb-6" id="registro-respuestas-panel">
-      {/* Encabezado y controles */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6 border-b border-neutral-100 pb-4">
         <div>
           <h3 className="text-sm font-bold text-[#1d1d1b] flex items-center gap-2 tracking-wide">
@@ -184,7 +181,6 @@ export default function DataTable({ data }: DataTableProps) {
         </div>
       </div>
 
-      {/* Tabla de respuestas */}
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse table-auto" id="respuestas-table">
           <thead>
@@ -256,7 +252,6 @@ export default function DataTable({ data }: DataTableProps) {
         </table>
       </div>
 
-      {/* Paginación */}
       {totalPages > 1 && (
         <div className="flex items-center justify-between mt-6 pt-4 border-t border-neutral-200 text-xs text-neutral-600 cursor-default font-sans bg-white p-3">
           <span className="text-neutral-500 font-sans">
