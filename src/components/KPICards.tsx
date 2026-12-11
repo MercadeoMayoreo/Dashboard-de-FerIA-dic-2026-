@@ -38,7 +38,6 @@ export default function KPICards({ data }: KPICardsProps) {
     const totalLines = data.length;
     const totalUnique = uniqueSubmissions.length;
 
-    // 1. Promedio general de evaluación ferIA (1-5)
     let scoreSum = 0;
     let scoreCount = 0;
     uniqueSubmissions.forEach((row) => {
@@ -53,7 +52,6 @@ export default function KPICards({ data }: KPICardsProps) {
     });
     const avgScore = scoreCount > 0 ? (scoreSum / scoreCount).toFixed(2) : "0.00";
 
-    // 2. Forma de participación más frecuente
     const roleCounts: Record<string, number> = {};
     uniqueSubmissions.forEach((row) => {
       const role = (row.participacion || "Sin especificar").trim();
@@ -68,7 +66,6 @@ export default function KPICards({ data }: KPICardsProps) {
       }
     });
 
-    // 3. Interés en presentar iniciativa en próxima edición
     const interestedCount = uniqueSubmissions.filter((row) => {
       const ans = (row.presentarProximaEdicion || "").trim().toLowerCase();
       return ans === "sí" || ans === "si" || ans.startsWith("sí") || ans.startsWith("si");
