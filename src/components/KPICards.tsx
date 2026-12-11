@@ -4,23 +4,31 @@
  */
 
 import React from "react";
-import { SheetRow } from "../data";
-import { Wifi, Users, AlertTriangle, Building, Clock, Check } from "lucide-react";
+import { FerIASurveyRow, FERIA_EVAL_CRITERIA } from "../data";
+import { getQuestionValue } from "../googleService";
+import { Users, Star, Award, Sparkles } from "lucide-react";
 import { motion } from "motion/react";
 
 interface KPICardsProps {
-  data: SheetRow[];
+  data: FerIASurveyRow[];
+}
+
+function parseScore1To5(rawVal: string): number | null {
+  if (!rawVal) return null;
+  const cleaned = rawVal.trim().toLowerCase();
+  if (cleaned.includes("no aplica") || cleaned === "-" || cleaned === "") return null;
+  const match = cleaned.match(/^[1-5](?:\s*[-=]|$)/) || cleaned.match(/\b([1-5])\b/);
+  if (!match) return null;
+  const num = parseInt(match[1], 10);
+  return num >= 1 && num <= 5 ? num : null;
 }
 
 export default function KPICards({ data }: KPICardsProps) {
-  // Deduplicate by Submission ID for specific metrics
   const uniqueSubmissions = React.useMemo(() => {
     const seen = new Set<string>();
-    return data.filter((row) => {
-      const id = row.submissionId;
-      if (seen.has(id)) {
-        return false;
-      }
+    return data.filter((row, index) => {
+      const id = row.submissionId || `ROW-${index}`;
+      if (seen.has(id)) return false;
       seen.add(id);
       return true;
     });
@@ -29,95 +37,97 @@ export default function KPICards({ data }: KPICardsProps) {
   const stats = React.useMemo(() => {
     const totalLines = data.length;
     const totalUnique = uniqueSubmissions.length;
-    
-    // Complaints where internet problems is 'Sí' (Columna F)
-    const uniqueComplaints = uniqueSubmissions.filter(r => r.problemasInternet === "Sí");
-    
-    // Percentage of active complaints out of unique submissions
-    const failureRate = totalUnique > 0
-      ? Math.round((uniqueComplaints.length / totalUnique) * 100)
-      : 0;
 
-    // High productivity impact count (using unique submissions as requested)
-    const highImpact = uniqueSubmissions.filter(r => r.impactoProductividad.toLowerCase().includes("alto"));
-    const highImpactRate = uniqueComplaints.length > 0
-      ? Math.round((highImpact.length / uniqueComplaints.length) * 100)
-      : 0;
-
-    // Determine Sede with most complaints
-    const sedeComplaints: Record<string, number> = {};
-    uniqueComplaints.forEach(r => {
-      sedeComplaints[r.sede] = (sedeComplaints[r.sede] || 0) + 1;
+    // 1. Promedio general de evaluación ferIA (1-5)
+    let scoreSum = 0;
+    let scoreCount = 0;
+    uniqueSubmissions.forEach((row) => {
+      FERIA_EVAL_CRITERIA.forEach((criterion) => {
+        const val = getQuestionValue(row, `[${criterion}]`);
+        const score = parseScore1To5(val);
+        if (score !== null) {
+          scoreSum += score;
+          scoreCount += 1;
+        }
+      });
     });
+    const avgScore = scoreCount > 0 ? (scoreSum / scoreCount).toFixed(2) : "0.00";
 
-    let topSede = "Ninguna";
-    let maxComplaints = 0;
-    Object.entries(sedeComplaints).forEach(([sede, count]) => {
-      if (count > maxComplaints) {
-        maxComplaints = count;
-        topSede = sede;
+    // 2. Forma de participación más frecuente
+    const roleCounts: Record<string, number> = {};
+    uniqueSubmissions.forEach((row) => {
+      const role = (row.participacion || "Sin especificar").trim();
+      roleCounts[role] = (roleCounts[role] || 0) + 1;
+    });
+    let topRole = "Sin datos";
+    let topRoleCount = 0;
+    Object.entries(roleCounts).forEach(([role, count]) => {
+      if (count > topRoleCount) {
+        topRoleCount = count;
+        topRole = role;
       }
     });
+
+    // 3. Interés en presentar iniciativa en próxima edición
+    const interestedCount = uniqueSubmissions.filter((row) => {
+      const ans = (row.presentarProximaEdicion || "").trim().toLowerCase();
+      return ans === "sí" || ans === "si" || ans.startsWith("sí") || ans.startsWith("si");
+    }).length;
+    const interestedRate = totalUnique > 0 ? Math.round((interestedCount / totalUnique) * 100) : 0;
 
     return {
       totalLines,
       totalUnique,
-      failureRate,
-      highImpactRate,
-      highImpactCount: highImpact.length,
-      topSede,
-      activeComplaints: uniqueComplaints.length
+      avgScore,
+      scoreCount,
+      topRole,
+      topRoleCount,
+      interestedCount,
+      interestedRate
     };
   }, [data, uniqueSubmissions]);
 
-  // Framer Motion entry animations
   const containerVariants = {
     hidden: { opacity: 0 },
     show: {
       opacity: 1,
-      transition: {
-        staggerChildren: 0.05,
-      },
-    },
+      transition: { staggerChildren: 0.05 }
+    }
   };
 
   const itemVariants = {
     hidden: { opacity: 0, y: 10 },
-    show: { opacity: 1, y: 0, transition: { type: "tween", duration: 0.25 } },
-  };
-
-  const cssCleanSedeName = (sede: string) => {
-    return sede.replace(/^Sede\s+/i, "").trim();
+    show: { opacity: 1, y: 0, transition: { type: "tween", duration: 0.25 } }
   };
 
   const cardsInfo = [
     {
       title: "Respuestas recibidas",
       value: stats.totalUnique,
-      subtext: `${stats.totalLines} respuestas totales`,
+      subtext: `${stats.totalLines} registros totales`,
       icon: <Users className="w-5 h-5 text-neutral-400" />,
       id: "kpi-respuestas-recibidas"
     },
     {
-      title: "Porcentaje de reportes de fallas",
-      value: `${stats.failureRate}%`,
-      subtext: "Del total de colaboradores registrados",
-      icon: <Check className="w-5 h-5 text-neutral-400" />,
-      id: "kpi-porcentaje-fallas"
+      title: "Promedio evaluación ferIA",
+      value: `${stats.avgScore} / 5`,
+      subtext: `${stats.scoreCount} calificaciones válidas (1–5)`,
+      icon: <Star className="w-5 h-5 text-neutral-400" />,
+      id: "kpi-promedio-feria"
     },
     {
-      title: "Reporte de fallas",
-      value: stats.activeComplaints,
-      subtext: "Colaboradores que reportaron fallas",
-      icon: <AlertTriangle className="w-5 h-5 text-neutral-400" />,
-      id: "kpi-reporte-fallas"
+      title: "Participación principal",
+      value: stats.topRole,
+      subtext: `${stats.topRoleCount} respuestas en este perfil`,
+      icon: <Award className="w-5 h-5 text-neutral-400" />,
+      id: "kpi-participacion-principal"
     },
     {
-      title: "Sede con más fallas",
-      value: cssCleanSedeName(stats.topSede),
-      subtext: "Sede con mayor número de reportes",
-      icon: <Building className="w-5 h-5 text-neutral-400" />,
-      id: "kpi-sede-mas-fallas"
+      title: "Presentar en próxima edición",
+      value: `${stats.interestedRate}%`,
+      subtext: `${stats.interestedCount} de ${stats.totalUnique} respondieron Sí`,
+      icon: <Sparkles className="w-5 h-5 text-neutral-400" />,
+      id: "kpi-proxima-edicion"
     }
   ];
 
@@ -143,7 +153,7 @@ export default function KPICards({ data }: KPICardsProps) {
             {card.icon}
           </div>
           <div className="my-1">
-            <span className="text-3xl font-bold text-[#1d1d1b] tracking-tight">
+            <span className="text-2xl lg:text-3xl font-bold text-[#1d1d1b] tracking-tight truncate block">
               {card.value}
             </span>
           </div>
