@@ -10,11 +10,7 @@ import {
   FERIA_EVAL_CRITERIA,
   EXPOSITOR_EVAL_CRITERIA
 } from "./data";
-import {
-  fetchPublicGoogleSheet,
-  extractSpreadsheetId,
-  getQuestionValue
-} from "./googleService";
+import { fetchPublicGoogleSheet } from "./googleService";
 import KPICards from "./components/KPICards";
 import ChartsCollection from "./components/ChartsCollection";
 import DataTable from "./components/DataTable";
@@ -48,12 +44,38 @@ function normalizeText(value: string): string {
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
+}
+
+function extractSheetId(urlOrId: string): string {
+  const trimmed = (urlOrId || "").trim();
+  if (!trimmed) return "";
+  if (!trimmed.includes("/") && trimmed.length > 15) {
+    return trimmed;
+  }
+  const match = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  if (match && match[1]) {
+    return match[1];
+  }
+  return trimmed;
+}
+
+function readSurveyQuestion(row: FerIASurveyRow, fragment: string): string {
+  const target = normalizeText(fragment);
+  if (!target) return "";
+  for (const [key, val] of Object.entries(row.raw || {})) {
+    if (normalizeText(key).includes(target) && String(val || "").trim() !== "") {
+      return String(val).trim();
+    }
+  }
+  return "";
 }
 
 function classifyParticipation(rawParticipacion: string): Exclude<ProfileKey, "todos"> {
   const clean = (rawParticipacion || "").trim();
-  const norm = normalizeText(clean).replace(/\.+$/, "");
+  const norm = normalizeText(clean);
 
   if (norm === "asisti y expuse" || (norm.includes("asisti") && norm.includes("expuse"))) {
     return "ambos";
@@ -82,7 +104,7 @@ function averageCriteria(rows: FerIASurveyRow[], criteria: readonly string[]): s
   let count = 0;
   rows.forEach((row) => {
     criteria.forEach((c) => {
-      const score = parseScore1To5(getQuestionValue(row, `[${c}]`));
+      const score = parseScore1To5(readSurveyQuestion(row, c));
       if (score !== null) {
         sum += score;
         count += 1;
@@ -106,12 +128,12 @@ export default function App() {
 
   const [spreadsheetId] = useState<string | null>(() => {
     if (GOOGLE_SHEETS_CONFIG.SPREADSHEET_LINK_OR_ID.trim() !== "") {
-      return extractSpreadsheetId(GOOGLE_SHEETS_CONFIG.SPREADSHEET_LINK_OR_ID);
+      return extractSheetId(GOOGLE_SHEETS_CONFIG.SPREADSHEET_LINK_OR_ID);
     }
     const params = new URLSearchParams(window.location.search);
     const sheetParam = params.get("sheet") || params.get("id");
     if (sheetParam) {
-      const extracted = extractSpreadsheetId(sheetParam);
+      const extracted = extractSheetId(sheetParam);
       localStorage.setItem("feria_sheet_id", extracted);
       return extracted;
     }
@@ -494,7 +516,7 @@ export default function App() {
                   groupedByProfile.no_asistieron.filter(
                     (r) =>
                       Boolean(r.sugerenciaMejora) ||
-                      Boolean(getQuestionValue(r, "factores te impidieron"))
+                      Boolean(readSurveyQuestion(r, "factores te impidieron"))
                   ).length
                 } con detalle`
               }
