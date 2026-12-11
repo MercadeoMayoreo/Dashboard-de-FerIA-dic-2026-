@@ -104,23 +104,30 @@ export default function App() {
     <div className="min-h-screen bg-neutral-100 text-neutral-700 p-4 md:p-8">
       <div className="max-w-7xl mx-auto">
         <header className="bg-white border border-neutral-200 rounded-xl p-5 mb-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
-          <div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-neutral-700">
-              Encuesta de Experiencia ferIA | dic 2026
-            </h1>
-            <div className="mt-1 text-xs text-neutral-500 flex items-center gap-2">
-              {loading ? (
-                <span className="inline-flex items-center gap-1.5">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  Sincronizando con Google Sheets...
-                </span>
-              ) : isUsingDemo ? (
-                <span>Modo de demostración (sin conexión directa a planilla pública)</span>
-              ) : (
-                <span className="font-semibold text-neutral-700">
-                  Sincronizado en tiempo real con Google Sheets · {sheetData.length} registros
-                </span>
-              )}
+          <div className="flex items-center gap-3.5">
+            <img
+              src="/isotipo-mayoreo.png"
+              alt="Isotipo Mayoreo"
+              className="h-10 w-auto object-contain shrink-0"
+            />
+            <div>
+              <h1 className="text-xl md:text-2xl font-bold tracking-tight text-neutral-700">
+                Encuesta de Experiencia ferIA | dic 2026
+              </h1>
+              <div className="mt-1 text-xs text-neutral-500 flex items-center gap-2">
+                {loading ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Sincronizando con Google Sheets...
+                  </span>
+                ) : isUsingDemo ? (
+                  <span>Modo de demostración (sin conexión directa a planilla pública)</span>
+                ) : (
+                  <span className="font-semibold text-neutral-700">
+                    Sincronizado en tiempo real con Google Sheets · {sheetData.length} registros
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
