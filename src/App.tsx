@@ -30,17 +30,9 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
-// ============================================================================
-// CONFIGURACIÓN DE GOOGLE SHEETS FIJA
-// Reemplace estos valores con su enlace o ID de planilla y el nombre de la pestaña
-// para que el tablero quede conectado permanentemente sin necesidad de parámetros.
-// Asegúrese de que la planilla esté compartida con: "Cualquier persona con el enlace puede ver"
-// ============================================================================
 export const GOOGLE_SHEETS_CONFIG = {
   SPREADSHEET_LINK_OR_ID:
     "https://docs.google.com/spreadsheets/d/18fFly5NpkUsl9AnzlZgk3jrDupIUDP6qAs-AhUKDmkE/edit?usp=sharing",
-
-  // Escriba el nombre exacto de la pestaña (o vacío "" para leer la primera pestaña)
   SHEET_TAB_NAME: "Hoja 1"
 };
 
@@ -273,7 +265,7 @@ export default function App() {
       count: groupedByProfile.ambos.length,
       icon: <Layers className="w-3.5 h-3.5" />,
       description:
-        "Participantes que combinaron la experiencia como asistentes y expositores (Asistí y expuse)."
+        "Participantes que combinaron la experiencia como asistentes y como expositores (Asistí y expuse)."
     },
     {
       key: "no_asistieron",
@@ -289,7 +281,6 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-white text-[#1d1d1b] p-4 md:p-8" id="app-root-container">
-      {/* Encabezado principal */}
       <header
         className="py-4 mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white border-0"
         id="header-branding"
@@ -319,7 +310,6 @@ export default function App() {
           )}
         </div>
 
-        {/* Filtro por valores exactos de participación */}
         <div
           className="relative w-full sm:w-auto"
           ref={dropdownRef}
@@ -380,7 +370,6 @@ export default function App() {
         </div>
       </header>
 
-      {/* Pestañas por tipo de participación */}
       <nav
         className="flex flex-wrap items-center gap-2 border-b border-neutral-200 pb-3 mb-6"
         aria-label="Secciones por tipo de participación"
@@ -412,7 +401,6 @@ export default function App() {
         })}
       </nav>
 
-      {/* Descripción del segmento activo */}
       <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-neutral-500">
         <p>{currentTabMeta.description}</p>
         <span className="font-mono text-[11px] text-neutral-600">
@@ -420,7 +408,6 @@ export default function App() {
         </span>
       </div>
 
-      {/* Alertas de error */}
       <AnimatePresence>
         {errorMsg && (
           <motion.div
@@ -444,10 +431,8 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* KPIs principales */}
       <KPICards data={filteredData} />
 
-      {/* Gráficos principales */}
       <ChartsCollection
         data={sheetData}
         selectedParticipacion={
@@ -459,7 +444,6 @@ export default function App() {
         }
       />
 
-      {/* Resumen segmentado por perfil (Asistentes, Expositores, Ambos, No asistieron) */}
       <section className="mb-8 border border-neutral-200 p-5 bg-white" id="profile-breakdown-section">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-neutral-100 pb-3 mb-4">
           <div>
@@ -545,10 +529,8 @@ export default function App() {
         </div>
       </section>
 
-      {/* Tabla de respuestas */}
       <DataTable data={filteredData} />
 
-      {/* Pie de página */}
       <footer
         className="text-center font-sans text-[10px] text-neutral-400 py-6 mt-12 border-t border-neutral-100 flex flex-col items-center gap-1 select-none"
         id="dashboard-footer"
