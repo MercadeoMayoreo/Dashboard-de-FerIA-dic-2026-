@@ -3,12 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { FerIASurveyRow, ParticipationMode } from "../data";
-import { buildSurveyAnalytics, CriterionMetric, OptionMetric } from "../surveyAnalytics";
+import {
+  buildSurveyAnalytics,
+  CriterionMetric,
+  isIgnoredPlaceholderValue,
+  OptionMetric
+} from "../surveyAnalytics";
 import { getQuestionValue, normalizeText } from "../googleService";
 
 type AnalyticsBundle = ReturnType<typeof buildSurveyAnalytics>;
+
+function formatRespCount(count: number): string {
+  return `${count} ${count === 1 ? "respuesta" : "respuestas"}`;
+}
 
 function HorizontalBarList({
   title,
@@ -43,7 +52,7 @@ function HorizontalBarList({
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <span className="text-[10px] font-mono text-neutral-500 bg-neutral-100 px-2 py-0.5">
-              n={validCount}
+              {formatRespCount(validCount)}
             </span>
             {onToggleUnit && (
               <button
@@ -57,10 +66,13 @@ function HorizontalBarList({
           </div>
         </div>
 
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {items.map((item, idx) => {
             const metricValue = unitMode === "count" ? item.count : item.pct;
             const widthPct = Math.min(100, Math.round((metricValue / maxVal) * 100));
+            const cleanNotes = (item.notes || []).filter(
+              (n) => !isIgnoredPlaceholderValue(n)
+            );
             return (
               <div key={idx}>
                 <div className="flex justify-between items-baseline text-[11px] mb-1 gap-2">
@@ -77,10 +89,12 @@ function HorizontalBarList({
                     style={{ width: `${widthPct}%` }}
                   />
                 </div>
-                {item.notes && item.notes.length > 0 && (
-                  <p className="text-[10px] text-neutral-500 mt-1 italic">
-                    Detalle "Otro": {item.notes.slice(0, 3).join(" · ")}
-                  </p>
+                {cleanNotes.length > 0 && (
+                  <div className="text-[10px] text-neutral-600 mt-1.5 pl-2 border-l border-neutral-300 space-y-0.5">
+                    {cleanNotes.map((note, nIdx) => (
+                      <div key={nIdx}>{note}</div>
+                    ))}
+                  </div>
                 )}
               </div>
             );
@@ -119,11 +133,11 @@ function StackedRatingChart({
         <div>
           <h3 className="text-xs font-bold text-[#1d1d1b]">{title}</h3>
           <p className="text-[10px] text-neutral-500">
-            Escala 1 (Muy deficiente) a 5 (Excelente) · Excluye "No aplica" ({noAppliesCount})
+            Escala 1 (Muy deficiente) a 5 (Excelente) · Excluye No aplica ({formatRespCount(noAppliesCount)})
           </p>
         </div>
         <span className="text-[10px] font-mono text-neutral-500 bg-neutral-100 px-2 py-0.5">
-          n={validCount}
+          {formatRespCount(validCount)}
         </span>
       </div>
 
@@ -144,7 +158,7 @@ function StackedRatingChart({
               <div className="flex justify-between text-[11px] mb-1 gap-2">
                 <span className="font-medium text-[#1d1d1b] truncate">{c.label}</span>
                 <span className="font-mono text-[10px] text-neutral-700 shrink-0">
-                  {c.avg?.toFixed(2)} / 5 (n={c.validCount})
+                  {c.avg?.toFixed(2)} / 5 ({formatRespCount(c.validCount)})
                 </span>
               </div>
               <div className="w-full h-2.5 bg-neutral-100 flex overflow-hidden">
@@ -224,7 +238,7 @@ export function PanoramaGeneralView({
               : "Sin datos"}
           </div>
           <p className="text-[10px] text-neutral-500 mt-1">
-            Asistentes (n={analytics.attendeeEval.totalValidRatings}) · Expositores:{" "}
+            Asistentes ({formatRespCount(analytics.attendeeEval.totalValidRatings)}) · Expositores:{" "}
             {analytics.exhibitorEval.overallAvg !== null
               ? `${analytics.exhibitorEval.overallAvg.toFixed(2)} / 5`
               : "Sin datos"}
@@ -282,7 +296,9 @@ export function PanoramaGeneralView({
                     {m.label}
                   </span>
                   <span className="font-mono text-[10px] text-neutral-600">
-                    {m.count} ({m.pct}%)
+                    {unitMode === "count"
+                      ? `${m.count} (${m.pct}%)`
+                      : `${m.pct}% (${m.count})`}
                   </span>
                 </div>
                 <div className="w-full bg-neutral-100 h-2">
@@ -305,25 +321,25 @@ export function PanoramaGeneralView({
               <li>
                 <strong>Fortaleza principal:</strong>{" "}
                 {topStrength
-                  ? `${topStrength.label} (${topStrength.avg?.toFixed(2)} / 5 en n=${topStrength.validCount}).`
+                  ? `${topStrength.label} (${topStrength.avg?.toFixed(2)} / 5 en ${formatRespCount(topStrength.validCount)}).`
                   : "Aún no hay calificaciones válidas registradas."}
               </li>
               <li>
                 <strong>Oportunidad de mejora destacada:</strong>{" "}
                 {topImprovement
-                  ? `${topImprovement.option} (${topImprovement.pctOfValidRespondents}% de n=${analytics.attendeeImprovements.validRespondents}).`
+                  ? `${topImprovement.option} (${topImprovement.pctOfValidRespondents}% de ${formatRespCount(analytics.attendeeImprovements.validRespondents)}).`
                   : "Sin respuestas de mejora registradas."}
               </li>
               <li>
                 <strong>Barrera principal de no participación:</strong>{" "}
                 {topBarrier
-                  ? `${topBarrier.option} (${topBarrier.pctOfValidRespondents}% de n=${analytics.barriers.validRespondents}).`
+                  ? `${topBarrier.option} (${topBarrier.pctOfValidRespondents}% de ${formatRespCount(analytics.barriers.validRespondents)}).`
                   : "Sin registros de no participación con motivo."}
               </li>
               <li>
                 <strong>Preferencia futura líder:</strong>{" "}
                 {topContent
-                  ? `${topContent.option} (${topContent.pctOfValidRespondents}% de n=${analytics.futureContents.validRespondents}).`
+                  ? `${topContent.option} (${topContent.pctOfValidRespondents}% de ${formatRespCount(analytics.futureContents.validRespondents)}).`
                   : "Sin preferencias futuras registradas."}
               </li>
             </ul>
@@ -381,7 +397,7 @@ export function EvaluacionExperienciaView({
               : "bg-white text-neutral-700 border-neutral-200"
           }`}
         >
-          Asistentes (n={analytics.attendees.length})
+          Asistentes ({formatRespCount(analytics.attendees.length)})
         </button>
         <button
           type="button"
@@ -392,7 +408,7 @@ export function EvaluacionExperienciaView({
               : "bg-white text-neutral-700 border-neutral-200"
           }`}
         >
-          Expositores (n={analytics.exhibitors.length})
+          Expositores ({formatRespCount(analytics.exhibitors.length)})
         </button>
       </div>
 
@@ -410,7 +426,7 @@ export function EvaluacionExperienciaView({
                   {analytics.attendeeEval.overallAvg?.toFixed(2)} / 5
                 </div>
                 <p className="text-[10px] text-neutral-500 mt-1">
-                  {analytics.attendeeEval.totalValidRatings} respuestas válidas · {analytics.attendeeEval.totalNoApplies} No aplica
+                  {formatRespCount(analytics.attendeeEval.totalValidRatings)} · {formatRespCount(analytics.attendeeEval.totalNoApplies)} No aplica
                 </p>
               </div>
               <div className="bg-white border border-neutral-200 p-4">
@@ -484,7 +500,7 @@ export function EvaluacionExperienciaView({
                 {analytics.exhibitorEval.overallAvg?.toFixed(2)} / 5
               </div>
               <p className="text-[10px] text-neutral-500 mt-1">
-                {analytics.exhibitorEval.totalValidRatings} calificaciones válidas · {analytics.exhibitorEval.totalNoApplies} No aplica
+                {formatRespCount(analytics.exhibitorEval.totalValidRatings)} · {formatRespCount(analytics.exhibitorEval.totalNoApplies)} No aplica
               </p>
             </div>
             <div className="bg-white border border-neutral-200 p-4">
@@ -597,7 +613,13 @@ export function BarrerasOportunidadesView({
     normalizeText(r.presentarProximaEdicion).startsWith("si")
   );
 
-  const otherBarrierNotes = analytics.barriers.options.flatMap((o) => o.otherDetails);
+  const otherBarrierNotes = Array.from(
+    new Set(
+      analytics.barriers.options
+        .flatMap((o) => o.otherDetails)
+        .filter((n) => !isIgnoredPlaceholderValue(n))
+    )
+  );
 
   return (
     <div className="space-y-6">
@@ -647,7 +669,7 @@ export function BarrerasOportunidadesView({
             </tbody>
           </table>
 
-          <div className="mt-4 pt-3 border-t border-neutral-100 text-xs space-y-1.5">
+          <div className="mt-4 pt-3 border-t border-neutral-100 text-xs space-y-2">
             <div>
               <strong>No participaron pero quieren exponer:</strong>{" "}
               {nonPartInterestedList.length} colaboradores.
@@ -657,9 +679,13 @@ export function BarrerasOportunidadesView({
               {analytics.needsSupportCount} registros.
             </div>
             {otherBarrierNotes.length > 0 && (
-              <div className="text-[11px] text-neutral-600">
-                <strong>Respuestas en "Otro" (barreras):</strong>{" "}
-                {otherBarrierNotes.join(" · ")}
+              <div className="text-[11px] text-neutral-700">
+                <strong className="block mb-1">Respuestas en "Otro" (barreras):</strong>
+                <div className="space-y-0.5 pl-2 border-l border-neutral-300">
+                  {otherBarrierNotes.map((note, i) => (
+                    <div key={i}>{note}</div>
+                  ))}
+                </div>
               </div>
             )}
           </div>
@@ -682,7 +708,7 @@ export function ProximaFeriaView({
 }) {
   const suggestions = rows
     .map((r) => r.sugerenciaMejora)
-    .filter((s) => Boolean(s && s.trim() && s.trim() !== "-"));
+    .filter((s) => !isIgnoredPlaceholderValue(s));
 
   const themes = useMemo(() => {
     const buckets: Record<string, number> = {
@@ -745,15 +771,33 @@ export function ProximaFeriaView({
         accion: "Centralizar materiales, contactos de expositores y seguimiento."
       });
     }
+    if (suggestions.length > 0) {
+      list.push({
+        hallazgo: "Oportunidades identificadas en comentarios: mejorar la planificación de horarios, la difusión anticipada, el soporte técnico y el seguimiento de las iniciativas.",
+        oportunidad: "Resolver fricciones operativas reportadas en texto abierto.",
+        accion: "Establecer cronograma previo, canales claros de difusión y seguimiento post-ferIA."
+      });
+    }
     return list;
-  }, [analytics]);
+  }, [analytics, suggestions.length]);
 
-  const anonymizedResponses = rows.filter((r) => {
-    const formatAns =
-      r.comoDesarrollarProximas ||
-      getQuestionValue(r, "desarrollaran las próximas ediciones");
-    return Boolean(formatAns || r.sugerenciaMejora);
-  });
+  const openResponses = rows
+    .map((r) => {
+      const rawFormat =
+        r.comoDesarrollarProximas ||
+        getQuestionValue(r, "desarrollaran las próximas ediciones");
+      const formatAns = isIgnoredPlaceholderValue(rawFormat) ? "" : rawFormat.trim();
+      const suggestionAns = isIgnoredPlaceholderValue(r.sugerenciaMejora)
+        ? ""
+        : r.sugerenciaMejora.trim();
+
+      return {
+        participacionRaw: r.participacionRaw,
+        formatAns,
+        suggestionAns
+      };
+    })
+    .filter((item) => Boolean(item.formatAns || item.suggestionAns));
 
   return (
     <div className="space-y-6">
@@ -800,7 +844,7 @@ export function ProximaFeriaView({
               Análisis temático de sugerencias abiertas
             </h3>
             <span className="text-[10px] font-mono text-neutral-500">
-              n={suggestions.length}
+              {formatRespCount(suggestions.length)}
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -846,13 +890,13 @@ export function ProximaFeriaView({
       <div className="bg-white border border-neutral-200 p-4 overflow-x-auto">
         <div className="flex items-center justify-between border-b border-neutral-100 pb-2.5 mb-3">
           <h3 className="text-xs font-bold text-[#1d1d1b]">
-            Respuestas originales anonimizadas
+            Respuestas originales
           </h3>
           <span className="text-[10px] font-mono text-neutral-500">
-            n={anonymizedResponses.length}
+            {formatRespCount(openResponses.length)}
           </span>
         </div>
-        {anonymizedResponses.length === 0 ? (
+        {openResponses.length === 0 ? (
           <p className="text-xs text-neutral-500">Sin respuestas abiertas registradas.</p>
         ) : (
           <table className="w-full text-left border-collapse text-xs">
@@ -865,14 +909,14 @@ export function ProximaFeriaView({
               </tr>
             </thead>
             <tbody className="divide-y divide-neutral-100">
-              {anonymizedResponses.map((r, idx) => (
+              {openResponses.map((r, idx) => (
                 <tr key={idx}>
                   <td className="py-2 pr-3 font-mono text-neutral-500">#{idx + 1}</td>
                   <td className="py-2 pr-3 font-semibold text-[#1d1d1b]">{r.participacionRaw}</td>
                   <td className="py-2 pr-3 text-neutral-700">
-                    {r.comoDesarrollarProximas || "-"}
+                    {r.formatAns || "-"}
                   </td>
-                  <td className="py-2 text-neutral-700">{r.sugerenciaMejora || "-"}</td>
+                  <td className="py-2 text-neutral-700">{r.suggestionAns || "-"}</td>
                 </tr>
               ))}
             </tbody>
