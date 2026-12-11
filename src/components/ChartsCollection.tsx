@@ -4,7 +4,12 @@
  */
 
 import React, { useMemo } from "react";
-import { SheetRow } from "../data";
+import {
+  FerIASurveyRow,
+  FERIA_EVAL_CRITERIA,
+  FERIA_IMPROVEMENT_OPTIONS
+} from "../data";
+import { getQuestionValue } from "../googleService";
 import {
   ResponsiveContainer,
   BarChart,
@@ -15,243 +20,212 @@ import {
   Tooltip,
   Cell
 } from "recharts";
-import { AlertCircle, Clock, BarChart3, HelpCircle } from "lucide-react";
+import { Star, Wrench, BarChart3 } from "lucide-react";
 import { motion } from "motion/react";
 
 interface ChartsCollectionProps {
-  data: SheetRow[];
-  selectedSedes: string[];
+  data: FerIASurveyRow[];
+  selectedParticipacion: string[];
 }
 
-// Function to parse textual or numerical impact to a number 1 to 5
-export function parseImpactToNumber(val: string): number {
-  if (!val) return 1;
-  const cleaned = val.trim();
-  const digitMatch = cleaned.match(/[1-5]/);
-  if (digitMatch) {
-    return parseInt(digitMatch[0], 10);
-  }
-  const lower = cleaned.toLowerCase();
-  if (lower.includes("muy alto") || lower.includes("grave") || lower.includes("mucho") || lower.includes("alto")) {
-    return 5;
-  }
-  if (lower.includes("notable") || lower.includes("importante")) {
-    return 4;
-  }
-  if (lower.includes("medio") || lower.includes("moderado") || lower.includes("promedio")) {
-    return 3;
-  }
-  if (lower.includes("bajo") || lower.includes("leve") || lower.includes("pequeño")) {
-    return 2;
-  }
-  return 1; // "Ninguno" or "Muy poco impactado"
+function parseScore1To5(rawVal: string): number | null {
+  if (!rawVal) return null;
+  const cleaned = rawVal.trim().toLowerCase();
+  if (cleaned.includes("no aplica") || cleaned === "-" || cleaned === "") return null;
+  const match = cleaned.match(/^[1-5](?:\s*[-=]|$)/) || cleaned.match(/\b([1-5])\b/);
+  if (!match) return null;
+  const num = parseInt(match[1], 10);
+  return num >= 1 && num <= 5 ? num : null;
 }
 
-export default function ChartsCollection({ data, selectedSedes }: ChartsCollectionProps) {
-  // 1. Filter by selected Sedes
+export default function ChartsCollection({ data, selectedParticipacion }: ChartsCollectionProps) {
+  // 1. Filtrar por tipo de participación seleccionada
   const filteredData = useMemo(() => {
-    return data.filter((row) => selectedSedes.includes(row.sede));
-  }, [data, selectedSedes]);
+    if (!selectedParticipacion || selectedParticipacion.length === 0) return data;
+    return data.filter((row) =>
+      selectedParticipacion.includes((row.participacion || "Sin especificar").trim())
+    );
+  }, [data, selectedParticipacion]);
 
-  // 2. Deduplicate submissions by Submission ID for specific metrics if requested
   const uniqueSubmissions = useMemo(() => {
     const seen = new Set<string>();
-    return filteredData.filter((row) => {
-      const id = row.submissionId;
+    return filteredData.filter((row, index) => {
+      const id = row.submissionId || `ROW-${index}`;
       if (seen.has(id)) return false;
       seen.add(id);
       return true;
     });
   }, [filteredData]);
 
-  // 3. Count "Problemas frecuentes" based on entire filtered incident set
-  // Each cell can contain more than one problem separated by ","
-  const problemCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    const incidentRows = filteredData.filter((row) => row.problemasInternet === "Sí");
+  // 2. Promedio por cada criterio de evaluación ferIA (1-5)
+  const criteriaScores = useMemo(() => {
+    return FERIA_EVAL_CRITERIA.map((criterion) => {
+      let sum = 0;
+      let count = 0;
+      uniqueSubmissions.forEach((row) => {
+        const val = getQuestionValue(row, `[${criterion}]`);
+        const score = parseScore1To5(val);
+        if (score !== null) {
+          sum += score;
+          count += 1;
+        }
+      });
+      const avg = count > 0 ? Number((sum / count).toFixed(2)) : 0;
+      const pct = Math.round((avg / 5) * 100);
+      return { name: criterion, avg, count, pct };
+    }).sort((a, b) => b.avg - a.avg);
+  }, [uniqueSubmissions]);
 
-    incidentRows.forEach((row) => {
-      const details = row.detalleProblemas || "";
-      if (details.trim() !== "" && details.toLowerCase() !== "ninguno" && details !== "-") {
-        const parts = details.split(",");
-        parts.forEach((p) => {
-          const cleaned = p.trim();
-          if (cleaned) {
-            // Capitalize first letter elegantly
-            const formatted = cleaned.charAt(0).toUpperCase() + cleaned.slice(1).toLowerCase();
-            counts[formatted] = (counts[formatted] || 0) + 1;
+  // 3. Aspectos a mejorar para la próxima edición (columnas entre paréntesis)
+  const improvementCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+
+    uniqueSubmissions.forEach((row) => {
+      FERIA_IMPROVEMENT_OPTIONS.forEach((option) => {
+        const val = getQuestionValue(row, `(${option})`);
+        if (val && val !== "-" && val.toLowerCase() !== "no" && val.toLowerCase() !== "false") {
+          counts[option] = (counts[option] || 0) + 1;
+        }
+      });
+
+      // Respaldo si las opciones vienen separadas por coma en una sola columna
+      const multiCol = getQuestionValue(
+        row,
+        "2. ¿Qué aspectos deberíamos mejorar para la próxima edición?"
+      );
+      if (multiCol && !multiCol.startsWith("http")) {
+        multiCol.split(",").forEach((part) => {
+          const clean = part.trim();
+          if (clean && clean !== "-") {
+            const matchedOption = FERIA_IMPROVEMENT_OPTIONS.find(
+              (opt) => opt.toLowerCase() === clean.toLowerCase()
+            );
+            const label = matchedOption || clean;
+            if (!counts[label]) {
+              counts[label] = 1;
+            }
           }
         });
       }
     });
 
     return Object.entries(counts)
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count);
-  }, [filteredData]);
-
-  // Total problems found for percentage calculation
-  const totalProblemsFound = useMemo(() => {
-    return problemCounts.reduce((acc, curr) => acc + curr.count, 0);
-  }, [problemCounts]);
-
-  // 4. Count "Horario de las fallas" from deduplicated unique submissions with internet problems
-  const horarioCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-
-    const uniqueIncidents = uniqueSubmissions.filter((row) => row.problemasInternet === "Sí");
-
-    uniqueIncidents.forEach((row) => {
-      const h = row.horarioProblema ? row.horarioProblema.trim() : "";
-      if (h === "" || h === "No aplica" || h === "-") {
-        counts["Sin especificar"] = (counts["Sin especificar"] || 0) + 1;
-      } else {
-        counts[h] = (counts[h] || 0) + 1;
-      }
-    });
-
-    return Object.entries(counts)
-      .map(([name, value]) => ({ name, value }))
-      .sort((a, b) => {
-        if (a.name === "Sin especificar") return 1;
-        if (b.name === "Sin especificar") return -1;
-        return b.value - a.value;
-      });
+      .map(([name, value]) => ({
+        name,
+        shortName: name.length > 18 ? `${name.slice(0, 18)}…` : name,
+        value
+      }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 6);
   }, [uniqueSubmissions]);
 
-  // 5. Count "Impacto en la productividad" (1 to 5)
-  // Counts how many unique people with internet problems selected each rating from 1 to 5
-  const impactCounts = useMemo(() => {
-    const ratings: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-    const uniqueIncidents = uniqueSubmissions.filter((row) => row.problemasInternet === "Sí");
+  const totalImprovementSelections = useMemo(() => {
+    return improvementCounts.reduce((acc, item) => acc + item.value, 0);
+  }, [improvementCounts]);
 
-    uniqueIncidents.forEach((row) => {
-      const impNum = parseImpactToNumber(row.impactoProductividad);
-      if (impNum >= 1 && impNum <= 5) {
-        ratings[impNum] += 1;
-      } else {
-        ratings[1] += 1; // Default
-      }
+  // 4. Distribución de puntuaciones 1 a 5 en criterios ferIA
+  const ratingDistribution = useMemo(() => {
+    const dist: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    uniqueSubmissions.forEach((row) => {
+      FERIA_EVAL_CRITERIA.forEach((criterion) => {
+        const val = getQuestionValue(row, `[${criterion}]`);
+        const score = parseScore1To5(val);
+        if (score !== null) {
+          dist[score] += 1;
+        }
+      });
     });
-
-    return Object.entries(ratings).map(([rating, count]) => ({
-      rating: parseInt(rating, 10),
-      count,
-      label: rating === "1" ? "1 - Muy poco" : rating === "5" ? "5 - Mucho" : rating
+    return [1, 2, 3, 4, 5].map((rating) => ({
+      rating,
+      count: dist[rating]
     }));
   }, [uniqueSubmissions]);
 
-  const totalRespondentsForImpact = useMemo(() => {
-    return impactCounts.reduce((acc, curr) => acc + curr.count, 0);
-  }, [impactCounts]);
-
-  const CustomTooltip = ({ active, payload, label }: any) => {
-    if (active && payload && payload.length) {
-      return (
-        <div className="bg-[#ffffff] border-b border-r border-neutral-300 p-3 rounded-none text-xs shadow-md">
-          <p className="font-bold text-[#1d1d1b] mb-1 font-sans">{label}</p>
-          <p className="text-neutral-600 flex justify-between space-x-6">
-            <span className="font-sans">Incidentes:</span>
-            <span className="font-bold text-[#1d1d1b]">{payload[0].value}</span>
-          </p>
-        </div>
-      );
-    }
-    return null;
-  };
+  const totalRatingsCount = useMemo(() => {
+    return ratingDistribution.reduce((acc, item) => acc + item.count, 0);
+  }, [ratingDistribution]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8" id="dashboard-sections-container">
-      
-      {/* SECCIÓN 1: PROBLEMAS FRECUENTES */}
+      {/* SECCIÓN 1: EVALUACIÓN POR CRITERIO */}
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.1 }}
-        id="section-problemas-frecuentes"
+        id="section-evaluacion-criterios"
         className="bg-white py-5 flex flex-col justify-between"
       >
         <div>
           <div className="flex items-center space-x-2 mb-4 border-b border-neutral-100 pb-3">
-            <AlertCircle className="w-5 h-5 text-neutral-400" />
-            <div>
-              <h3 className="text-sm font-bold text-[#1d1d1b] tracking-wide">
-                Problemas frecuentes
-              </h3>
-            </div>
+            <Star className="w-5 h-5 text-neutral-400" />
+            <h3 className="text-sm font-bold text-[#1d1d1b] tracking-wide">
+              Evaluación por aspecto (1–5)
+            </h3>
           </div>
 
           <div className="space-y-3 max-h-72 overflow-y-auto pr-1">
-            {problemCounts.length === 0 ? (
+            {totalRatingsCount === 0 ? (
               <div className="text-xs text-neutral-400 text-center py-10 font-sans">
-                Sin fallas registradas en los filtros seleccionados
+                Sin calificaciones registradas para el filtro actual
               </div>
             ) : (
-              problemCounts.map((item, idx) => {
-                const percentage = totalProblemsFound > 0 
-                  ? Math.round((item.count / totalProblemsFound) * 100) 
-                  : 0;
-                return (
-                  <div key={idx} className="flex flex-col">
-                    <div className="flex justify-between items-center text-xs mb-1 font-sans">
-                      <span className="font-medium text-[#1d1d1b] truncate max-w-[190px]">
-                        {item.name}
-                      </span>
-                      <span className="font-mono text-neutral-500 text-[10px]">
-                        {item.count} fallas ({percentage}%)
-                      </span>
-                    </div>
-                    {/* Simplified status bar */}
-                    <div className="w-full bg-neutral-200 h-1.5 rounded-none overflow-hidden">
-                      <div
-                        className="bg-[#8C8C8C] h-1.5 transition-all duration-500"
-                        style={{ width: `${percentage}%` }}
-                      />
-                    </div>
+              criteriaScores.map((item, idx) => (
+                <div key={idx} className="flex flex-col">
+                  <div className="flex justify-between items-center text-xs mb-1 font-sans">
+                    <span className="font-medium text-[#1d1d1b] truncate max-w-[195px]" title={item.name}>
+                      {item.name}
+                    </span>
+                    <span className="font-mono text-neutral-500 text-[10px]">
+                      {item.avg.toFixed(1)} / 5 ({item.pct}%)
+                    </span>
                   </div>
-                );
-              })
+                  <div className="w-full bg-neutral-200 h-1.5 rounded-none overflow-hidden">
+                    <div
+                      className="bg-[#8C8C8C] h-1.5 transition-all duration-500"
+                      style={{ width: `${item.pct}%` }}
+                    />
+                  </div>
+                </div>
+              ))
             )}
           </div>
         </div>
 
         <div className="text-[10px] text-neutral-400 border-t border-neutral-200 mt-4 pt-3">
-          Total de problemas contabilizados: {totalProblemsFound}
+          Total de calificaciones evaluadas: {totalRatingsCount}
         </div>
       </motion.div>
 
-      {/* SECCIÓN 2: HORARIO DE LAS FALLAS */}
+      {/* SECCIÓN 2: ASPECTOS A MEJORAR */}
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.2 }}
-        id="section-horario-fallas"
+        id="section-aspectos-mejorar"
         className="bg-white py-5 flex flex-col justify-between"
       >
         <div>
           <div className="flex items-center space-x-2 mb-4 border-b border-neutral-100 pb-3">
-            <Clock className="w-5 h-5 text-neutral-400" />
-            <div>
-              <h3 className="text-sm font-bold text-[#1d1d1b] tracking-wide">
-                Horario de las fallas
-              </h3>
-            </div>
+            <Wrench className="w-5 h-5 text-neutral-400" />
+            <h3 className="text-sm font-bold text-[#1d1d1b] tracking-wide">
+              Mejoras para la próxima edición
+            </h3>
           </div>
 
           <div className="h-48 w-full flex items-center justify-center">
-            {horarioCounts.length === 0 ? (
+            {improvementCounts.length === 0 ? (
               <div className="text-xs text-neutral-400 text-center font-sans">
-                Sin datos de horario disponibles
+                Sin opciones de mejora registradas
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                  data={horarioCounts}
+                  data={improvementCounts}
                   margin={{ top: 10, right: 10, left: -25, bottom: 5 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#E5E5E5" />
                   <XAxis
-                    dataKey="name"
+                    dataKey="shortName"
                     stroke="#1d1d1b"
                     fontSize={9}
                     tickLine={false}
@@ -265,8 +239,24 @@ export default function ChartsCollection({ data, selectedSedes }: ChartsCollecti
                     axisLine={{ stroke: "#C6C6C6", strokeWidth: 1 }}
                     allowDecimals={false}
                   />
-                  <Tooltip content={<CustomTooltip />} />
-                  <Bar dataKey="value" name="Fallas" fill="#C6C6C6" radius={[1, 1, 0, 0]} maxBarSize={32} />
+                  <Tooltip
+                    content={({ active, payload }: any) => {
+                      if (active && payload && payload.length) {
+                        const fullName = payload[0].payload.name;
+                        return (
+                          <div className="bg-[#ffffff] border-b border-r border-neutral-300 p-3 rounded-none text-xs shadow-md">
+                            <p className="font-bold text-[#1d1d1b] mb-1 font-sans">{fullName}</p>
+                            <p className="text-neutral-600 flex justify-between space-x-6">
+                              <span className="font-sans">Menciones:</span>
+                              <span className="font-bold text-[#1d1d1b]">{payload[0].value}</span>
+                            </p>
+                          </div>
+                        );
+                      }
+                      return null;
+                    }}
+                  />
+                  <Bar dataKey="value" name="Menciones" fill="#C6C6C6" radius={[1, 1, 0, 0]} maxBarSize={32} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -274,44 +264,47 @@ export default function ChartsCollection({ data, selectedSedes }: ChartsCollecti
         </div>
 
         <div className="flex flex-wrap justify-around gap-2 text-center text-[10px] border-t border-neutral-100 mt-4 pt-3 font-sans">
-          {horarioCounts.slice(0, 4).map((item, idx) => (
+          {improvementCounts.slice(0, 3).map((item, idx) => (
             <div key={idx} className="px-2 text-center min-w-[70px] max-w-[120px]">
               <span className="block text-[#1d1d1b] font-bold text-sm leading-none mb-1">
                 {item.value}
               </span>
-              <span className="text-neutral-500 text-[9px] leading-tight block">{item.name}</span>
+              <span className="text-neutral-500 text-[9px] leading-tight block">{item.shortName}</span>
             </div>
           ))}
+          {improvementCounts.length === 0 && (
+            <span className="text-neutral-400">
+              Total menciones: {totalImprovementSelections}
+            </span>
+          )}
         </div>
       </motion.div>
 
-      {/* SECCIÓN 3: IMPACTO EN LA PRODUCTIVIDAD */}
+      {/* SECCIÓN 3: DISTRIBUCIÓN DE NOTAS (1 A 5) */}
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.3 }}
-        id="section-impacto-productividad"
+        id="section-distribucion-notas"
         className="bg-white py-5 flex flex-col justify-between"
       >
         <div>
           <div className="flex items-center space-x-2 mb-4 border-b border-neutral-100 pb-3">
             <BarChart3 className="w-5 h-5 text-neutral-400" />
-            <div>
-              <h3 className="text-sm font-bold text-[#1d1d1b] tracking-wide">
-                Impacto en la productividad
-              </h3>
-            </div>
+            <h3 className="text-sm font-bold text-[#1d1d1b] tracking-wide">
+              Escala de calificación (1 a 5)
+            </h3>
           </div>
 
           <div className="h-44 w-full flex items-center justify-center mb-3">
-            {totalRespondentsForImpact === 0 ? (
+            {totalRatingsCount === 0 ? (
               <div className="text-xs text-neutral-400 text-center font-sans">
-                Sin registros de impacto en los filtros seleccionados
+                Sin registros en los filtros seleccionados
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
-                  data={impactCounts}
+                  data={ratingDistribution}
                   margin={{ top: 10, right: 10, left: -25, bottom: 5 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke="#E5E5E5" />
@@ -335,16 +328,12 @@ export default function ChartsCollection({ data, selectedSedes }: ChartsCollecti
                     content={({ active, payload }: any) => {
                       if (active && payload && payload.length) {
                         const num = payload[0].payload.rating;
-                        const scoreLabel =
-                          num === 1
-                            ? "1 - Muy poco impacto"
-                            : num === 5
-                            ? "5 - Mucho impacto"
-                            : `Nivel ${num}`;
                         return (
                           <div className="bg-[#ffffff] border-b border-r border-neutral-300 p-2 rounded-none text-xs shadow">
-                            <p className="font-bold text-[#1d1d1b]">{scoreLabel}</p>
-                            <p className="text-neutral-500">Respuestas: <strong className="text-[#1d1d1b]">{payload[0].value}</strong></p>
+                            <p className="font-bold text-[#1d1d1b]">Calificación {num}</p>
+                            <p className="text-neutral-500">
+                              Respuestas: <strong className="text-[#1d1d1b]">{payload[0].value}</strong>
+                            </p>
                           </div>
                         );
                       }
@@ -352,10 +341,10 @@ export default function ChartsCollection({ data, selectedSedes }: ChartsCollecti
                     }}
                   />
                   <Bar dataKey="count" fill="#8C8C8C" radius={[1, 1, 0, 0]} maxBarSize={30}>
-                    {impactCounts.map((entry, index) => (
+                    {ratingDistribution.map((entry, index) => (
                       <Cell
                         key={`cell-${index}`}
-                        fill={entry.rating >= 4 ? "#525252" : entry.rating >= 2 ? "#8C8C8C" : "#C6C6C6"}
+                        fill={entry.rating >= 4 ? "#525252" : entry.rating >= 3 ? "#8C8C8C" : "#C6C6C6"}
                       />
                     ))}
                   </Bar>
@@ -365,20 +354,22 @@ export default function ChartsCollection({ data, selectedSedes }: ChartsCollecti
           </div>
         </div>
 
-        {/* Legend showing 1-5 layout counts */}
         <div className="flex justify-between items-center text-[10px] bg-white py-2 border-b border-neutral-100 font-sans">
-          <span className="text-neutral-400 font-bold shrink-0">1 (Muy poco)</span>
+          <span className="text-neutral-400 font-bold shrink-0">1 (Muy def.)</span>
           <div className="flex space-x-1.5 overflow-x-auto px-2">
-            {impactCounts.map((item) => (
-              <span key={item.rating} className="font-mono bg-neutral-100 text-neutral-700 px-1.5 py-0.5" title={`Nivel ${item.rating}`}>
+            {ratingDistribution.map((item) => (
+              <span
+                key={item.rating}
+                className="font-mono bg-neutral-100 text-neutral-700 px-1.5 py-0.5"
+                title={`Calificación ${item.rating}`}
+              >
                 <strong>{item.rating}:</strong> {item.count}
               </span>
             ))}
           </div>
-          <span className="text-[#1d1d1b] font-bold shrink-0">5 (Mucho)</span>
+          <span className="text-[#1d1d1b] font-bold shrink-0">5 (Excelente)</span>
         </div>
       </motion.div>
-
     </div>
   );
 }
