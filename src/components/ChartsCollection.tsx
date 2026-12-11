@@ -39,7 +39,6 @@ function parseScore1To5(rawVal: string): number | null {
 }
 
 export default function ChartsCollection({ data, selectedParticipacion }: ChartsCollectionProps) {
-  // 1. Filtrar por tipo de participación seleccionada
   const filteredData = useMemo(() => {
     if (!selectedParticipacion || selectedParticipacion.length === 0) return data;
     return data.filter((row) =>
@@ -57,7 +56,6 @@ export default function ChartsCollection({ data, selectedParticipacion }: Charts
     });
   }, [filteredData]);
 
-  // 2. Promedio por cada criterio de evaluación ferIA (1-5)
   const criteriaScores = useMemo(() => {
     return FERIA_EVAL_CRITERIA.map((criterion) => {
       let sum = 0;
@@ -76,7 +74,6 @@ export default function ChartsCollection({ data, selectedParticipacion }: Charts
     }).sort((a, b) => b.avg - a.avg);
   }, [uniqueSubmissions]);
 
-  // 3. Aspectos a mejorar para la próxima edición (columnas entre paréntesis)
   const improvementCounts = useMemo(() => {
     const counts: Record<string, number> = {};
 
@@ -88,7 +85,6 @@ export default function ChartsCollection({ data, selectedParticipacion }: Charts
         }
       });
 
-      // Respaldo si las opciones vienen separadas por coma en una sola columna
       const multiCol = getQuestionValue(
         row,
         "2. ¿Qué aspectos deberíamos mejorar para la próxima edición?"
@@ -123,7 +119,6 @@ export default function ChartsCollection({ data, selectedParticipacion }: Charts
     return improvementCounts.reduce((acc, item) => acc + item.value, 0);
   }, [improvementCounts]);
 
-  // 4. Distribución de puntuaciones 1 a 5 en criterios ferIA
   const ratingDistribution = useMemo(() => {
     const dist: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
     uniqueSubmissions.forEach((row) => {
@@ -147,7 +142,6 @@ export default function ChartsCollection({ data, selectedParticipacion }: Charts
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8" id="dashboard-sections-container">
-      {/* SECCIÓN 1: EVALUACIÓN POR CRITERIO */}
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
@@ -196,7 +190,6 @@ export default function ChartsCollection({ data, selectedParticipacion }: Charts
         </div>
       </motion.div>
 
-      {/* SECCIÓN 2: ASPECTOS A MEJORAR */}
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
@@ -280,7 +273,6 @@ export default function ChartsCollection({ data, selectedParticipacion }: Charts
         </div>
       </motion.div>
 
-      {/* SECCIÓN 3: DISTRIBUCIÓN DE NOTAS (1 A 5) */}
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
