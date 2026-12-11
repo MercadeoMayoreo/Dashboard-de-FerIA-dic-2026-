@@ -41,11 +41,23 @@ export interface MultiSelectResult {
   inconsistencyCount: number;
 }
 
+export function isIgnoredPlaceholderValue(val: string): boolean {
+  const norm = normalizeText(val || "");
+  if (!norm) return true;
+  return (
+    norm === "true" ||
+    norm === "false" ||
+    norm === "na" ||
+    norm === "n a" ||
+    norm === "no aplica" ||
+    norm === "-" ||
+    norm === "sin respuesta"
+  );
+}
+
 export function parseRating1To5(val: string): number | null {
   const clean = (val || "").trim();
-  if (!clean) return null;
-  const norm = normalizeText(clean);
-  if (norm.includes("no aplica") || norm === "n a" || norm === "-") return null;
+  if (!clean || isIgnoredPlaceholderValue(clean)) return null;
 
   const leading = clean.match(/^([1-5])(?:\s*[-=.)]|\s|$)/);
   if (leading) return parseInt(leading[1], 10);
@@ -58,7 +70,7 @@ export function parseRating1To5(val: string): number | null {
 
 export function isNoAppliesValue(val: string): boolean {
   const norm = normalizeText(val || "");
-  return norm.includes("no aplica");
+  return norm.includes("no aplica") || norm === "n a" || norm === "na";
 }
 
 export function isAffirmative(val: string): boolean {
@@ -114,6 +126,10 @@ export function evaluateCriteria(
       }
       if (isNoAppliesValue(matchedRaw)) {
         noAppliesCount += 1;
+        return;
+      }
+      if (isIgnoredPlaceholderValue(matchedRaw)) {
+        missingCount += 1;
         return;
       }
 
@@ -203,7 +219,7 @@ export function evaluateMultiSelect(
 
             if (!isExplicitFalse) {
               selectedForRow.add(opt);
-              if (normalizeCompact(opt).includes("otro")) {
+              if (normalizeCompact(opt).includes("otro") && !isIgnoredPlaceholderValue(valTrim)) {
                 const lowerOpt = normalizeText(opt.replace(/\(especifica\)/i, ""));
                 if (normalizeText(valTrim) !== lowerOpt && valTrim.length > 1) {
                   otherDetails[opt].push(valTrim);
@@ -216,11 +232,11 @@ export function evaluateMultiSelect(
     }
 
     const mainVal = getQuestionValue(row, questionStem);
-    if (mainVal && !mainVal.startsWith("http")) {
+    if (mainVal && !mainVal.startsWith("http") && !isIgnoredPlaceholderValue(mainVal)) {
       const tokens = mainVal
         .split(/\r?\n|;|,(?![^(]*\))/)
         .map((t) => t.trim())
-        .filter(Boolean);
+        .filter((t) => Boolean(t) && !isIgnoredPlaceholderValue(t));
 
       tokens.forEach((tok) => {
         const tokCompact = normalizeCompact(tok);
@@ -345,10 +361,13 @@ export function buildSurveyAnalytics(rows: FerIASurveyRow[]) {
   const needsSupportRows = rows.filter((r) => {
     const apoyo = getQuestionValue(r, "apoyo te habría permitido");
     const asesoria = getQuestionValue(r, "asesoría para desarrollar");
-    return (
-      (Boolean(apoyo) && !normalizeText(apoyo).includes("no necesite")) ||
-      Boolean(asesoria)
-    );
+    const hasValidApoyo =
+      Boolean(apoyo) &&
+      !isIgnoredPlaceholderValue(apoyo) &&
+      !normalizeText(apoyo).includes("no necesite");
+    const hasValidAsesoria =
+      Boolean(asesoria) && !isIgnoredPlaceholderValue(asesoria);
+    return hasValidApoyo || hasValidAsesoria;
   });
 
   const nonPartInterested = nonParticipants.filter((r) =>
