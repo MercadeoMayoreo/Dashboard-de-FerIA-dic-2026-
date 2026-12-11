@@ -101,11 +101,11 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#fafafa] text-[#1d1d1b] p-4 md:p-8">
+    <div className="min-h-screen bg-neutral-100 text-neutral-700 p-4 md:p-8">
       <div className="max-w-7xl mx-auto">
-        <header className="bg-white border border-neutral-200 p-5 mb-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <header className="bg-white border border-neutral-200 rounded-xl p-5 mb-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
           <div>
-            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-[#1d1d1b]">
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-neutral-700">
               Encuesta de Experiencia ferIA | dic 2026
             </h1>
             <div className="mt-1 text-xs text-neutral-500 flex items-center gap-2">
@@ -117,7 +117,7 @@ export default function App() {
               ) : isUsingDemo ? (
                 <span>Modo de demostración (sin conexión directa a planilla pública)</span>
               ) : (
-                <span className="font-semibold text-[#1d1d1b]">
+                <span className="font-semibold text-neutral-700">
                   Sincronizado en tiempo real con Google Sheets · {sheetData.length} registros
                 </span>
               )}
@@ -132,7 +132,7 @@ export default function App() {
               id="mode-filter"
               value={modeFilter}
               onChange={(e) => setModeFilter(e.target.value as ParticipationMode | "all")}
-              className="text-xs font-semibold bg-white border border-neutral-300 px-3 py-1.5 text-[#1d1d1b] cursor-pointer"
+              className="text-xs font-semibold bg-neutral-50 border border-neutral-300 rounded-lg px-3 py-1.5 text-neutral-700 cursor-pointer focus:outline-none focus:border-neutral-500"
             >
               {modeFilterOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -154,10 +154,10 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActivePage(item.id)}
-                className={`px-3.5 py-2 text-xs font-semibold border transition cursor-pointer ${
+                className={`px-4 py-2 text-xs font-semibold border rounded-lg transition cursor-pointer ${
                   selected
-                    ? "bg-[#1d1d1b] text-white border-[#1d1d1b]"
-                    : "bg-white text-neutral-700 border-neutral-200 hover:border-neutral-400"
+                    ? "bg-neutral-700 text-white border-neutral-700 shadow-xs"
+                    : "bg-white text-neutral-600 border-neutral-200 hover:border-neutral-400 hover:bg-neutral-50"
                 }`}
               >
                 {item.label}
@@ -167,7 +167,7 @@ export default function App() {
         </nav>
 
         {errorMsg && (
-          <div className="bg-white border border-amber-300 text-neutral-700 p-3.5 mb-5 text-xs flex items-center gap-2">
+          <div className="bg-white border border-amber-300 rounded-xl text-neutral-700 p-3.5 mb-5 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
             <span>{errorMsg}</span>
           </div>
