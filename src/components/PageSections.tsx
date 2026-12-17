@@ -325,22 +325,22 @@ export function PanoramaGeneralView({
         </div>
 
         <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
-          <span className="text-[11px] font-semibold text-neutral-600">Promedio asistentes</span>
+          <span className="text-[11px] font-semibold text-neutral-600">Valoración de la experiencia como asistente</span>
           <div className="text-2xl font-bold text-neutral-700 mt-1">
             {formatEscala(analytics.attendeeEval.overallExactAvg)}
           </div>
           <p className="text-[10px] text-neutral-500 mt-1">
-            {formatColaboradores(analytics.attendeeEval.respondentBaseCount)}
+            {formatColaboradores(analytics.attendees.length)}
           </p>
         </div>
 
         <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
-          <span className="text-[11px] font-semibold text-neutral-600">Promedio expositores</span>
+          <span className="text-[11px] font-semibold text-neutral-600">Valoración de la experiencia como expositor</span>
           <div className="text-2xl font-bold text-neutral-700 mt-1">
             {formatEscala(analytics.exhibitorEval.overallExactAvg)}
           </div>
           <p className="text-[10px] text-neutral-500 mt-1">
-            {formatColaboradores(analytics.exhibitorEval.respondentBaseCount)}
+            {formatColaboradores(analytics.exhibitors.length)}
           </p>
         </div>
 
@@ -498,7 +498,7 @@ export function EvaluacionExperienciaView({
                 : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
             }`}
           >
-            Asistentes ({formatColaboradores(analytics.attendeeEval.respondentBaseCount)})
+            Asistentes ({formatColaboradores(analytics.attendees.length)})
           </button>
           <button
             type="button"
@@ -509,7 +509,7 @@ export function EvaluacionExperienciaView({
                 : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
             }`}
           >
-            Expositores ({formatColaboradores(analytics.exhibitorEval.respondentBaseCount)})
+            Expositores ({formatColaboradores(analytics.exhibitors.length)})
           </button>
         </div>
 
@@ -553,7 +553,7 @@ export function EvaluacionExperienciaView({
                   {formatEscala(analytics.attendeeEval.overallExactAvg)}
                 </div>
                 <p className="text-[10px] text-neutral-500 mt-1">
-                  {formatColaboradores(analytics.attendeeEval.respondentBaseCount)}
+                  {formatColaboradores(analytics.attendees.length)}
                 </p>
               </div>
               <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
@@ -614,7 +614,7 @@ export function EvaluacionExperienciaView({
                 {formatEscala(analytics.exhibitorEval.overallExactAvg)}
               </div>
               <p className="text-[10px] text-neutral-500 mt-1">
-                {formatColaboradores(analytics.exhibitorEval.respondentBaseCount)}
+                {formatColaboradores(analytics.exhibitors.length)}
               </p>
             </div>
             <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
