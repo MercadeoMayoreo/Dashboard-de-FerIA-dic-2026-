@@ -15,8 +15,13 @@ import { getQuestionValue, normalizeText } from "../googleService";
 
 type AnalyticsBundle = ReturnType<typeof buildSurveyAnalytics>;
 
-function formatRespCount(count: number): string {
-  return `${count} ${count === 1 ? "respuesta" : "respuestas"}`;
+function formatColaboradores(count: number): string {
+  return `${count} ${count === 1 ? "colaborador" : "colaboradores"}`;
+}
+
+function formatEscala(exactAvg: number | null): string {
+  if (exactAvg === null || Number.isNaN(exactAvg)) return "Sin datos";
+  return `${exactAvg.toFixed(2)} / 5`;
 }
 
 function HorizontalBarList({
@@ -51,8 +56,8 @@ function HorizontalBarList({
             {subtitle && <p className="text-[10px] text-neutral-500 mt-0.5">{subtitle}</p>}
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <span className="text-[10px] font-mono text-neutral-600 bg-neutral-100 rounded-full px-2.5 py-0.5">
-              {formatRespCount(validCount)}
+            <span className="text-[10px] font-medium text-neutral-600 bg-neutral-100 rounded-full px-2.5 py-0.5">
+              {formatColaboradores(validCount)}
             </span>
             {onToggleUnit && (
               <button
@@ -77,7 +82,7 @@ function HorizontalBarList({
               <div key={idx}>
                 <div className="flex justify-between items-baseline text-[11px] mb-1 gap-2">
                   <span className="font-medium text-neutral-700 leading-snug">{item.label}</span>
-                  <span className="font-mono text-[10px] text-neutral-600 shrink-0">
+                  <span className="text-[10px] text-neutral-600 shrink-0">
                     {unitMode === "count"
                       ? `${item.count} (${item.pct}%)`
                       : `${item.pct}% (${item.count})`}
@@ -105,19 +110,67 @@ function HorizontalBarList({
   );
 }
 
-function StackedRatingChart({
+function RatingRankingChart({
   title,
-  validCount,
+  subtitle,
+  criteria
+}: {
+  title: string;
+  subtitle?: string;
+  criteria: CriterionMetric[];
+}) {
+  const ordered = [...criteria]
+    .filter((c) => c.exactAvg !== null && c.respondentCount > 0)
+    .sort((a, b) => (b.exactAvg ?? 0) - (a.exactAvg ?? 0));
+
+  if (ordered.length === 0) return null;
+
+  return (
+    <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
+      <div className="border-b border-neutral-100 pb-2.5 mb-3">
+        <h3 className="text-xs font-bold text-neutral-700">{title}</h3>
+        {subtitle && <p className="text-[10px] text-neutral-500 mt-0.5">{subtitle}</p>}
+      </div>
+
+      <div className="space-y-2.5">
+        {ordered.map((c) => {
+          const widthPct = Math.min(100, Math.round(((c.exactAvg ?? 0) / 5) * 100));
+          return (
+            <div key={c.label}>
+              <div className="flex justify-between text-[11px] mb-1 gap-2">
+                <span className="font-medium text-neutral-700 truncate">{c.label}</span>
+                <span className="text-[10px] font-semibold text-neutral-700 shrink-0">
+                  {formatEscala(c.exactAvg)} · {formatColaboradores(c.respondentCount)}
+                </span>
+              </div>
+              <div className="w-full h-2 bg-neutral-100 rounded-full overflow-hidden">
+                <div
+                  className="bg-neutral-700 h-2 rounded-full transition-all duration-300"
+                  style={{ width: `${widthPct}%` }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function StackedRatingDistributionChart({
+  title,
   noAppliesCount,
   criteria
 }: {
   title: string;
-  validCount: number;
   noAppliesCount: number;
   criteria: CriterionMetric[];
 }) {
-  const activeCriteria = criteria.filter((c) => c.validCount > 0);
-  if (activeCriteria.length === 0) return null;
+  const ordered = [...criteria]
+    .filter((c) => c.exactAvg !== null && c.respondentCount > 0)
+    .sort((a, b) => (b.exactAvg ?? 0) - (a.exactAvg ?? 0));
+
+  if (ordered.length === 0) return null;
 
   const scaleColors: Record<1 | 2 | 3 | 4 | 5, string> = {
     1: "bg-neutral-300",
@@ -133,12 +186,10 @@ function StackedRatingChart({
         <div>
           <h3 className="text-xs font-bold text-neutral-700">{title}</h3>
           <p className="text-[10px] text-neutral-500">
-            Escala 1 (Muy deficiente) a 5 (Excelente) · Excluye No aplica ({formatRespCount(noAppliesCount)})
+            Escala 1 (Muy deficiente) a 5 (Excelente)
+            {noAppliesCount > 0 ? ` · No aplica: ${formatColaboradores(noAppliesCount)}` : ""}
           </p>
         </div>
-        <span className="text-[10px] font-mono text-neutral-600 bg-neutral-100 rounded-full px-2.5 py-0.5">
-          {formatRespCount(validCount)}
-        </span>
       </div>
 
       <div className="flex flex-wrap gap-3 text-[10px] text-neutral-600 mb-3">
@@ -151,14 +202,14 @@ function StackedRatingChart({
       </div>
 
       <div className="space-y-2.5">
-        {activeCriteria.map((c) => {
-          const total = c.validCount || 1;
+        {ordered.map((c) => {
+          const total = c.respondentCount || 1;
           return (
             <div key={c.label}>
               <div className="flex justify-between text-[11px] mb-1 gap-2">
                 <span className="font-medium text-neutral-700 truncate">{c.label}</span>
-                <span className="font-mono text-[10px] text-neutral-600 shrink-0">
-                  {c.avg?.toFixed(2)} / 5 ({formatRespCount(c.validCount)})
+                <span className="text-[10px] text-neutral-600 shrink-0">
+                  {formatColaboradores(c.respondentCount)}
                 </span>
               </div>
               <div className="w-full h-2.5 bg-neutral-100 rounded-full flex overflow-hidden">
@@ -170,7 +221,7 @@ function StackedRatingChart({
                       key={rating}
                       className={`${scaleColors[rating]} h-2.5`}
                       style={{ width: `${pct}%` }}
-                      title={`Nota ${rating}: ${c.distribution[rating]} (${pct}%)`}
+                      title={`Valoración ${rating}: ${formatColaboradores(c.distribution[rating])} (${pct}%)`}
                     />
                   );
                 })}
@@ -208,49 +259,97 @@ export function PanoramaGeneralView({
         label: e.label,
         count: e.count,
         pct:
-          analytics.totalRows > 0
-            ? Math.round((e.count / analytics.totalRows) * 100)
+          analytics.totalRespondents > 0
+            ? Math.round((e.count / analytics.totalRespondents) * 100)
             : 0
       }));
   }, [analytics]);
 
-  const topStrength = analytics.attendeeEval.bestAspect || analytics.exhibitorEval.bestAspect;
+  const strengthLabels = useMemo(() => {
+    const bestAtt = analytics.attendeeEval.bestAspects;
+    const bestExp = analytics.exhibitorEval.bestAspects;
+    const candidates = [...bestAtt, ...bestExp];
+    if (candidates.length === 0) return [];
+    const maxExact = Math.max(...candidates.map((c) => c.exactAvg ?? 0));
+    return candidates
+      .filter((c) => Math.abs((c.exactAvg ?? 0) - maxExact) < 1e-9)
+      .map((c) => `${c.label} (${formatEscala(c.exactAvg)})`);
+  }, [analytics]);
+
+  const improvementSummary = useMemo(() => {
+    const parts: string[] = [];
+    const attWorst = analytics.attendeeEval.worstAspects;
+    const expWorst = analytics.exhibitorEval.worstAspects;
+
+    if (attWorst.length > 0) {
+      parts.push(
+        `Asistentes con menor valoración en ${attWorst.map((w) => w.label).join(" y ")} (${formatEscala(attWorst[0].exactAvg)})`
+      );
+    }
+    if (expWorst.length > 0) {
+      parts.push(
+        `Expositores con menor valoración en ${expWorst.map((w) => w.label).join(" y ")} (${formatEscala(expWorst[0].exactAvg)})`
+      );
+    }
+    if (analytics.attendeeImprovements.options.length > 0) {
+      const topImp = analytics.attendeeImprovements.options[0];
+      parts.push(
+        `mejora solicitada: ${topImp.option} (${topImp.pctOfValidRespondents}%)`
+      );
+    }
+    if (analytics.validSuggestionsCount > 0) {
+      parts.push(
+        `respaldado por ${formatColaboradores(analytics.validSuggestionsCount)} con sugerencias abiertas`
+      );
+    }
+    return parts;
+  }, [analytics]);
+
   const topBarrier = analytics.barriers.options[0];
-  const topImprovement = analytics.attendeeImprovements.options[0];
-  const topContent = analytics.futureContents.options[0];
+  const topContents = useMemo(() => {
+    const opts = analytics.futureContents.options;
+    if (opts.length === 0) return [];
+    const topCount = opts[0].count;
+    return opts.filter((o) => o.count === topCount);
+  }, [analytics]);
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
-          <span className="text-[11px] font-semibold text-neutral-600">Total de respuestas recibidas</span>
-          <div className="text-2xl font-bold text-neutral-700 mt-1">{analytics.totalRows}</div>
+          <span className="text-[11px] font-semibold text-neutral-600">Total de encuestados</span>
+          <div className="text-2xl font-bold text-neutral-700 mt-1">{analytics.totalRespondents}</div>
           <p className="text-[10px] text-neutral-500 mt-1">
             Participaron: {analytics.participatedCount} ({analytics.participatedPct}%) · No participaron: {analytics.modeCounts.no_participe} ({analytics.nonParticipatedPct}%)
           </p>
         </div>
 
         <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
-          <span className="text-[11px] font-semibold text-neutral-600">Valoración promedio</span>
+          <span className="text-[11px] font-semibold text-neutral-600">Promedio asistentes</span>
           <div className="text-2xl font-bold text-neutral-700 mt-1">
-            {analytics.attendeeEval.overallAvg !== null
-              ? `${analytics.attendeeEval.overallAvg.toFixed(2)} / 5`
-              : "Sin datos"}
+            {formatEscala(analytics.attendeeEval.overallExactAvg)}
           </div>
           <p className="text-[10px] text-neutral-500 mt-1">
-            Asistentes ({formatRespCount(analytics.attendeeEval.totalValidRatings)}) · Expositores:{" "}
-            {analytics.exhibitorEval.overallAvg !== null
-              ? `${analytics.exhibitorEval.overallAvg.toFixed(2)} / 5`
-              : "Sin datos"}
+            {formatColaboradores(analytics.attendeeEval.respondentBaseCount)}
           </p>
         </div>
 
         <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
-          <span className="text-[11px] font-semibold text-neutral-600">Interés en presentar iniciativas</span>
+          <span className="text-[11px] font-semibold text-neutral-600">Promedio expositores</span>
+          <div className="text-2xl font-bold text-neutral-700 mt-1">
+            {formatEscala(analytics.exhibitorEval.overallExactAvg)}
+          </div>
+          <p className="text-[10px] text-neutral-500 mt-1">
+            {formatColaboradores(analytics.exhibitorEval.respondentBaseCount)}
+          </p>
+        </div>
+
+        <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
+          <span className="text-[11px] font-semibold text-neutral-600">Interés en presentar</span>
           <div className="text-2xl font-bold text-neutral-700 mt-1">{analytics.interestedCount}</div>
           <p className="text-[10px] text-neutral-500 mt-1">
-            {analytics.totalRows > 0
-              ? `${Math.round((analytics.interestedCount / analytics.totalRows) * 100)}% del total de respuestas`
+            {analytics.totalRespondents > 0
+              ? `${Math.round((analytics.interestedCount / analytics.totalRespondents) * 100)}% de encuestados`
               : "0%"}
           </p>
         </div>
@@ -259,7 +358,7 @@ export function PanoramaGeneralView({
           <span className="text-[11px] font-semibold text-neutral-600">Requieren acompañamiento / apoyo</span>
           <div className="text-2xl font-bold text-neutral-700 mt-1">{analytics.needsSupportCount}</div>
           <p className="text-[10px] text-neutral-500 mt-1">
-            Incluye apoyos de exposición y asesoría solicitada
+            {formatColaboradores(analytics.needsSupportCount)}
           </p>
         </div>
       </div>
@@ -269,10 +368,10 @@ export function PanoramaGeneralView({
           <div className="flex items-center justify-between border-b border-neutral-100 pb-2.5 mb-3">
             <div>
               <h3 className="text-xs font-bold text-neutral-700">
-                Modalidades de participación (1. ¿Cómo participaste en ferIA?)
+                Modalidades de participación
               </h3>
               <p className="text-[10px] text-neutral-500">
-                Haz clic en una modalidad para filtrar el tablero contextualmente.
+                Selecciona una modalidad para filtrar las vistas.
               </p>
             </div>
             <button
@@ -295,7 +394,7 @@ export function PanoramaGeneralView({
                   <span className="font-semibold text-neutral-700 group-hover:underline">
                     {m.label}
                   </span>
-                  <span className="font-mono text-[10px] text-neutral-600">
+                  <span className="text-[10px] text-neutral-600">
                     {unitMode === "count"
                       ? `${m.count} (${m.pct}%)`
                       : `${m.pct}% (${m.count})`}
@@ -319,33 +418,33 @@ export function PanoramaGeneralView({
             </h3>
             <ul className="space-y-2 text-xs text-neutral-700">
               <li>
-                <strong>Fortaleza principal:</strong>{" "}
-                {topStrength
-                  ? `${topStrength.label} (${topStrength.avg?.toFixed(2)} / 5 en ${formatRespCount(topStrength.validCount)}).`
-                  : "Aún no hay calificaciones válidas registradas."}
+                <strong>Fortalezas principales:</strong>{" "}
+                {strengthLabels.length > 0
+                  ? strengthLabels.join(" · ")
+                  : "Aún no hay valoraciones registradas."}
               </li>
               <li>
-                <strong>Oportunidad de mejora destacada:</strong>{" "}
-                {topImprovement
-                  ? `${topImprovement.option} (${topImprovement.pctOfValidRespondents}% de ${formatRespCount(analytics.attendeeImprovements.validRespondents)}).`
-                  : "Sin respuestas de mejora registradas."}
+                <strong>Oportunidades de mejora:</strong>{" "}
+                {improvementSummary.length > 0
+                  ? `${improvementSummary.join(" · ")}.`
+                  : "Sin valoraciones ni sugerencias registradas."}
               </li>
               <li>
                 <strong>Barrera principal de no participación:</strong>{" "}
                 {topBarrier
-                  ? `${topBarrier.option} (${topBarrier.pctOfValidRespondents}% de ${formatRespCount(analytics.barriers.validRespondents)}).`
-                  : "Sin registros de no participación con motivo."}
+                  ? `${topBarrier.option} (${topBarrier.pctOfValidRespondents}% de ${formatColaboradores(analytics.barriers.validRespondents)}).`
+                  : "Sin motivos de no participación registrados."}
               </li>
               <li>
-                <strong>Preferencia futura líder:</strong>{" "}
-                {topContent
-                  ? `${topContent.option} (${topContent.pctOfValidRespondents}% de ${formatRespCount(analytics.futureContents.validRespondents)}).`
+                <strong>Preferencias futuras líderes:</strong>{" "}
+                {topContents.length > 0
+                  ? `${topContents.map((c) => `${c.option} (${c.pctOfValidRespondents}%)`).join(" y ")} sobre ${formatColaboradores(analytics.futureContents.validRespondents)}.`
                   : "Sin preferencias futuras registradas."}
               </li>
             </ul>
           </div>
-          <p className="text-[10px] text-neutral-400 mt-4 pt-2 border-t border-neutral-100">
-            Los participantes de "Asistí y expuse" ({analytics.modeCounts.ambos}) se contabilizan una vez en totales generales y participan en los análisis de asistentes y expositores.
+          <p className="text-[10px] text-neutral-500 mt-4 pt-2 border-t border-neutral-100">
+            Quienes participaron como «Asistí y expuse» ({formatColaboradores(analytics.modeCounts.ambos)}) se contabilizan una sola vez en el total general y participan en los análisis de asistentes y expositores.
           </p>
         </div>
       </div>
@@ -363,6 +462,7 @@ export function EvaluacionExperienciaView({
   onToggleUnit: () => void;
 }) {
   const [subTab, setSubTab] = useState<"asistentes" | "expositores">("asistentes");
+  const [chartView, setChartView] = useState<"ranking" | "distribucion">("ranking");
 
   const mappedImprovements = analytics.attendeeImprovements.options.map((o: OptionMetric) => ({
     label: o.option,
@@ -387,35 +487,62 @@ export function EvaluacionExperienciaView({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-2 border-b border-neutral-200 pb-3">
-        <button
-          type="button"
-          onClick={() => setSubTab("asistentes")}
-          className={`px-3.5 py-1.5 text-xs font-bold border rounded-lg cursor-pointer transition ${
-            subTab === "asistentes"
-              ? "bg-neutral-700 text-white border-neutral-700"
-              : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
-          }`}
-        >
-          Asistentes ({formatRespCount(analytics.attendees.length)})
-        </button>
-        <button
-          type="button"
-          onClick={() => setSubTab("expositores")}
-          className={`px-3.5 py-1.5 text-xs font-bold border rounded-lg cursor-pointer transition ${
-            subTab === "expositores"
-              ? "bg-neutral-700 text-white border-neutral-700"
-              : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
-          }`}
-        >
-          Expositores ({formatRespCount(analytics.exhibitors.length)})
-        </button>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSubTab("asistentes")}
+            className={`px-3.5 py-1.5 text-xs font-bold border rounded-lg cursor-pointer transition ${
+              subTab === "asistentes"
+                ? "bg-neutral-700 text-white border-neutral-700"
+                : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
+            }`}
+          >
+            Asistentes ({formatColaboradores(analytics.attendeeEval.respondentBaseCount)})
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab("expositores")}
+            className={`px-3.5 py-1.5 text-xs font-bold border rounded-lg cursor-pointer transition ${
+              subTab === "expositores"
+                ? "bg-neutral-700 text-white border-neutral-700"
+                : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
+            }`}
+          >
+            Expositores ({formatColaboradores(analytics.exhibitorEval.respondentBaseCount)})
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setChartView("ranking")}
+            className={`px-3 py-1.5 text-xs font-semibold border rounded-lg cursor-pointer transition ${
+              chartView === "ranking"
+                ? "bg-neutral-600 text-white border-neutral-600"
+                : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
+            }`}
+          >
+            Valoración promedio
+          </button>
+          <button
+            type="button"
+            onClick={() => setChartView("distribucion")}
+            className={`px-3 py-1.5 text-xs font-semibold border rounded-lg cursor-pointer transition ${
+              chartView === "distribucion"
+                ? "bg-neutral-600 text-white border-neutral-600"
+                : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
+            }`}
+          >
+            Distribución de calificaciones
+          </button>
+        </div>
       </div>
 
       {subTab === "asistentes" ? (
         !analytics.attendeeEval.hasData ? (
           <div className="bg-white border border-neutral-200 rounded-xl p-6 text-xs text-neutral-500">
-            No hay calificaciones válidas de asistentes en la selección actual.
+            No hay valoraciones de asistentes en la selección actual.
           </div>
         ) : (
           <div className="space-y-6">
@@ -423,62 +550,49 @@ export function EvaluacionExperienciaView({
               <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
                 <span className="text-[11px] text-neutral-600 font-semibold">Valoración promedio</span>
                 <div className="text-2xl font-bold text-neutral-700 mt-1">
-                  {analytics.attendeeEval.overallAvg?.toFixed(2)} / 5
+                  {formatEscala(analytics.attendeeEval.overallExactAvg)}
                 </div>
                 <p className="text-[10px] text-neutral-500 mt-1">
-                  {formatRespCount(analytics.attendeeEval.totalValidRatings)} · {formatRespCount(analytics.attendeeEval.totalNoApplies)} No aplica
+                  {formatColaboradores(analytics.attendeeEval.respondentBaseCount)}
                 </p>
               </div>
               <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
-                <span className="text-[11px] text-neutral-600 font-semibold">Aspecto mejor valorado</span>
+                <span className="text-[11px] text-neutral-600 font-semibold">Aspectos mejor valorados</span>
                 <div className="text-sm font-bold text-neutral-700 mt-1">
-                  {analytics.attendeeEval.bestAspect?.label || "-"}
+                  {analytics.attendeeEval.bestAspects.map((a) => a.label).join(" · ") || "-"}
                 </div>
                 <p className="text-[10px] text-neutral-500 mt-1">
-                  Promedio: {analytics.attendeeEval.bestAspect?.avg?.toFixed(2)} / 5
+                  Promedio: {formatEscala(analytics.attendeeEval.bestAspects[0]?.exactAvg ?? null)}
                 </p>
               </div>
               <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
-                <span className="text-[11px] text-neutral-600 font-semibold">Aspecto con menor valoración</span>
+                <span className="text-[11px] text-neutral-600 font-semibold">Aspectos con menor valoración</span>
                 <div className="text-sm font-bold text-neutral-700 mt-1">
-                  {analytics.attendeeEval.worstAspect?.label || "-"}
+                  {analytics.attendeeEval.worstAspects.map((a) => a.label).join(" · ") || "-"}
                 </div>
                 <p className="text-[10px] text-neutral-500 mt-1">
-                  Promedio: {analytics.attendeeEval.worstAspect?.avg?.toFixed(2)} / 5
+                  Promedio: {formatEscala(analytics.attendeeEval.worstAspects[0]?.exactAvg ?? null)}
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              <div className="lg:col-span-6">
-                <HorizontalBarList
-                  title="Ranking de los 8 aspectos evaluados"
-                  subtitle="Promedio en escala 1–5 (excluye No aplica)"
-                  validCount={analytics.attendeeEval.totalValidRatings}
-                  items={analytics.attendeeEval.items
-                    .filter((i) => i.avg !== null)
-                    .map((i) => ({
-                      label: i.label,
-                      count: i.validCount,
-                      pct: Math.round(((i.avg || 0) / 5) * 100)
-                    }))}
-                  unitMode="pct"
-                />
-              </div>
-              <div className="lg:col-span-6">
-                <StackedRatingChart
-                  title="Distribución de calificaciones (1 a 5)"
-                  validCount={analytics.attendeeEval.totalValidRatings}
-                  noAppliesCount={analytics.attendeeEval.totalNoApplies}
-                  criteria={analytics.attendeeEval.items}
-                />
-              </div>
-            </div>
+            {chartView === "ranking" ? (
+              <RatingRankingChart
+                title="Ranking de aspectos evaluados (escala 1 a 5)"
+                subtitle="Ordenado de mayor a menor valoración"
+                criteria={analytics.attendeeEval.items}
+              />
+            ) : (
+              <StackedRatingDistributionChart
+                title="Distribución de calificaciones (1 a 5)"
+                noAppliesCount={analytics.attendeeEval.totalNoApplies}
+                criteria={analytics.attendeeEval.items}
+              />
+            )}
 
             {analytics.attendeeImprovements.hasData && (
               <HorizontalBarList
-                title="Aspectos que deberían mejorarse (próxima edición)"
-                subtitle="Porcentaje sobre encuestados válidos del bloque"
+                title="Aspectos que deberían mejorarse"
                 validCount={analytics.attendeeImprovements.validRespondents}
                 items={mappedImprovements}
                 unitMode={unitMode}
@@ -489,70 +603,59 @@ export function EvaluacionExperienciaView({
         )
       ) : !analytics.exhibitorEval.hasData ? (
         <div className="bg-white border border-neutral-200 rounded-xl p-6 text-xs text-neutral-500">
-          No hay calificaciones válidas de expositores en la selección actual.
+          No hay valoraciones de expositores en la selección actual.
         </div>
       ) : (
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
-              <span className="text-[11px] text-neutral-600 font-semibold">Valoración promedio expositores</span>
+              <span className="text-[11px] text-neutral-600 font-semibold">Valoración promedio</span>
               <div className="text-2xl font-bold text-neutral-700 mt-1">
-                {analytics.exhibitorEval.overallAvg?.toFixed(2)} / 5
+                {formatEscala(analytics.exhibitorEval.overallExactAvg)}
               </div>
               <p className="text-[10px] text-neutral-500 mt-1">
-                {formatRespCount(analytics.exhibitorEval.totalValidRatings)} · {formatRespCount(analytics.exhibitorEval.totalNoApplies)} No aplica
+                {formatColaboradores(analytics.exhibitorEval.respondentBaseCount)}
               </p>
             </div>
             <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
-              <span className="text-[11px] text-neutral-600 font-semibold">Mejor aspecto de exposición</span>
+              <span className="text-[11px] text-neutral-600 font-semibold">Aspectos mejor valorados</span>
               <div className="text-sm font-bold text-neutral-700 mt-1">
-                {analytics.exhibitorEval.bestAspect?.label || "-"}
+                {analytics.exhibitorEval.bestAspects.map((a) => a.label).join(" · ") || "-"}
               </div>
               <p className="text-[10px] text-neutral-500 mt-1">
-                Promedio: {analytics.exhibitorEval.bestAspect?.avg?.toFixed(2)} / 5
+                Promedio: {formatEscala(analytics.exhibitorEval.bestAspects[0]?.exactAvg ?? null)}
               </p>
             </div>
             <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
-              <span className="text-[11px] text-neutral-600 font-semibold">Aspecto expositor a reforzar</span>
+              <span className="text-[11px] text-neutral-600 font-semibold">Aspectos con menor valoración</span>
               <div className="text-sm font-bold text-neutral-700 mt-1">
-                {analytics.exhibitorEval.worstAspect?.label || "-"}
+                {analytics.exhibitorEval.worstAspects.map((a) => a.label).join(" · ") || "-"}
               </div>
               <p className="text-[10px] text-neutral-500 mt-1">
-                Promedio: {analytics.exhibitorEval.worstAspect?.avg?.toFixed(2)} / 5
+                Promedio: {formatEscala(analytics.exhibitorEval.worstAspects[0]?.exactAvg ?? null)}
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-6">
-              <HorizontalBarList
-                title="Ranking de los 8 aspectos como expositor"
-                validCount={analytics.exhibitorEval.totalValidRatings}
-                items={analytics.exhibitorEval.items
-                  .filter((i) => i.avg !== null)
-                  .map((i) => ({
-                    label: i.label,
-                    count: i.validCount,
-                    pct: Math.round(((i.avg || 0) / 5) * 100)
-                  }))}
-                unitMode="pct"
-              />
-            </div>
-            <div className="lg:col-span-6">
-              <StackedRatingChart
-                title="Distribución de calificaciones de expositores"
-                validCount={analytics.exhibitorEval.totalValidRatings}
-                noAppliesCount={analytics.exhibitorEval.totalNoApplies}
-                criteria={analytics.exhibitorEval.items}
-              />
-            </div>
-          </div>
+          {chartView === "ranking" ? (
+            <RatingRankingChart
+              title="Ranking de aspectos como expositor (escala 1 a 5)"
+              subtitle="Ordenado de mayor a menor valoración"
+              criteria={analytics.exhibitorEval.items}
+            />
+          ) : (
+            <StackedRatingDistributionChart
+              title="Distribución de calificaciones de expositores (1 a 5)"
+              noAppliesCount={analytics.exhibitorEval.totalNoApplies}
+              criteria={analytics.exhibitorEval.items}
+            />
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             {analytics.exhibitorSupport.hasData && (
               <div className="lg:col-span-6">
                 <HorizontalBarList
-                  title="Apoyo requerido para preparar y presentar"
+                  title="Apoyo requerido"
                   validCount={analytics.exhibitorSupport.validRespondents}
                   items={mappedSupport}
                   unitMode={unitMode}
@@ -597,7 +700,7 @@ export function BarrerasOportunidadesView({
       { key: "no_participe", label: "No participé" }
     ];
     return modes.map((m) => {
-      const subset = rows.filter((r) => r.mode === m.key);
+      const subset = analytics.uniqueRespondents.filter((r) => r.mode === m.key);
       const siCount = subset.filter((r) =>
         normalizeText(r.presentarProximaEdicion).startsWith("si")
       ).length;
@@ -607,7 +710,7 @@ export function BarrerasOportunidadesView({
         siCount
       };
     });
-  }, [rows]);
+  }, [analytics.uniqueRespondents]);
 
   const nonPartInterestedList = analytics.nonParticipants.filter((r) =>
     normalizeText(r.presentarProximaEdicion).startsWith("si")
@@ -628,7 +731,6 @@ export function BarrerasOportunidadesView({
           {analytics.barriers.hasData ? (
             <HorizontalBarList
               title="Ranking de motivos de no participación"
-              subtitle="Sobre respuestas válidas de No participé"
               validCount={analytics.barriers.validRespondents}
               items={analytics.barriers.options.map((o) => ({
                 label: o.option,
@@ -662,8 +764,8 @@ export function BarrerasOportunidadesView({
               {crossMatrix.map((row) => (
                 <tr key={row.label}>
                   <td className="py-2 font-medium text-neutral-700">{row.label}</td>
-                  <td className="py-2 text-right font-mono">{row.total}</td>
-                  <td className="py-2 text-right font-mono font-bold text-neutral-700">{row.siCount}</td>
+                  <td className="py-2 text-right">{row.total}</td>
+                  <td className="py-2 text-right font-bold text-neutral-700">{row.siCount}</td>
                 </tr>
               ))}
             </tbody>
@@ -672,15 +774,15 @@ export function BarrerasOportunidadesView({
           <div className="mt-4 pt-3 border-t border-neutral-100 text-xs space-y-2">
             <div>
               <strong>No participaron pero quieren exponer:</strong>{" "}
-              {nonPartInterestedList.length} colaboradores.
+              {formatColaboradores(nonPartInterestedList.length)}.
             </div>
             <div>
-              <strong>Potenciales expositores con requerimiento de apoyo/asesoría:</strong>{" "}
-              {analytics.needsSupportCount} registros.
+              <strong>Potenciales expositores que requieren apoyo o acompañamiento:</strong>{" "}
+              {formatColaboradores(analytics.needsSupportCount)}.
             </div>
             {otherBarrierNotes.length > 0 && (
               <div className="text-[11px] text-neutral-700">
-                <strong className="block mb-1">Respuestas en "Otro" (barreras):</strong>
+                <strong className="block mb-1">Respuestas en «Otro»:</strong>
                 <div className="space-y-0.5 pl-2.5 border-l-2 border-neutral-300 rounded-sm">
                   {otherBarrierNotes.map((note, i) => (
                     <div key={i}>{note}</div>
@@ -706,7 +808,9 @@ export function ProximaFeriaView({
   unitMode: "count" | "pct";
   onToggleUnit: () => void;
 }) {
-  const suggestions = rows
+  const uniqueRows = analytics.uniqueRespondents;
+
+  const suggestions = uniqueRows
     .map((r) => r.sugerenciaMejora)
     .filter((s) => !isIgnoredPlaceholderValue(s));
 
@@ -750,7 +854,7 @@ export function ProximaFeriaView({
     if (analytics.attendeeImprovements.options[0]) {
       const top = analytics.attendeeImprovements.options[0];
       list.push({
-        hallazgo: `${top.option} lidera mejoras de asistentes (${top.pctOfValidRespondents}%).`,
+        hallazgo: `${top.option} lidera las mejoras de asistentes (${top.pctOfValidRespondents}%).`,
         oportunidad: "Elevar la aplicación práctica en próximas sesiones.",
         accion: "Incorporar demostraciones guiadas y casos reales por área."
       });
@@ -759,29 +863,30 @@ export function ProximaFeriaView({
       const topB = analytics.barriers.options[0];
       list.push({
         hallazgo: `${topB.option} es la barrera principal de no participación (${topB.pctOfValidRespondents}%).`,
-        oportunidad: "Ampliar alcance a quienes no pudieron conectarse en vivo.",
+        oportunidad: "Ampliar el alcance a quienes no pudieron conectarse en vivo.",
         accion: "Publicar agenda anticipada y habilitar grabaciones y resúmenes."
       });
     }
     if (analytics.futureResources.options[0]) {
       const topR = analytics.futureResources.options[0];
       list.push({
-        hallazgo: `${topR.option} es el recurso post-evento más solicitado (${topR.pctOfValidRespondents}%).`,
+        hallazgo: `${topR.option} es el recurso posterior más solicitado (${topR.pctOfValidRespondents}%).`,
         oportunidad: "Sostener el intercambio de conocimiento tras el evento.",
         accion: "Centralizar materiales, contactos de expositores y seguimiento."
       });
     }
     if (suggestions.length > 0) {
       list.push({
-        hallazgo: "Oportunidades identificadas en comentarios: mejorar la planificación de horarios, la difusión anticipada, el soporte técnico y el seguimiento de las iniciativas.",
-        oportunidad: "Resolver fricciones operativas reportadas en texto abierto.",
+        hallazgo:
+          "Oportunidades identificadas en comentarios: mejorar la planificación de horarios, la difusión anticipada, el soporte técnico y el seguimiento de las iniciativas.",
+        oportunidad: "Resolver fricciones operativas reportadas por los colaboradores.",
         accion: "Establecer cronograma previo, canales claros de difusión y seguimiento post-ferIA."
       });
     }
     return list;
   }, [analytics, suggestions.length]);
 
-  const openResponses = rows
+  const openResponses = uniqueRows
     .map((r) => {
       const rawFormat =
         r.comoDesarrollarProximas ||
@@ -843,8 +948,8 @@ export function ProximaFeriaView({
             <h3 className="text-xs font-bold text-neutral-700">
               Análisis temático de sugerencias abiertas
             </h3>
-            <span className="text-[10px] font-mono text-neutral-600 bg-neutral-100 rounded-full px-2.5 py-0.5">
-              {formatRespCount(suggestions.length)}
+            <span className="text-[10px] font-medium text-neutral-600 bg-neutral-100 rounded-full px-2.5 py-0.5">
+              {formatColaboradores(suggestions.length)}
             </span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -892,8 +997,8 @@ export function ProximaFeriaView({
           <h3 className="text-xs font-bold text-neutral-700">
             Respuestas originales
           </h3>
-          <span className="text-[10px] font-mono text-neutral-600 bg-neutral-100 rounded-full px-2.5 py-0.5">
-            {formatRespCount(openResponses.length)}
+          <span className="text-[10px] font-medium text-neutral-600 bg-neutral-100 rounded-full px-2.5 py-0.5">
+            {formatColaboradores(openResponses.length)}
           </span>
         </div>
         {openResponses.length === 0 ? (
@@ -902,7 +1007,7 @@ export function ProximaFeriaView({
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-neutral-200 text-[10px] text-neutral-500">
-                <th className="py-2 pr-3">Registro</th>
+                <th className="py-2 pr-3">Participante</th>
                 <th className="py-2 pr-3">Modalidad</th>
                 <th className="py-2 pr-3">Cómo desarrollar próximas</th>
                 <th className="py-2">Sugerencia de mejora</th>
@@ -911,7 +1016,7 @@ export function ProximaFeriaView({
             <tbody className="divide-y divide-neutral-100">
               {openResponses.map((r, idx) => (
                 <tr key={idx}>
-                  <td className="py-2 pr-3 font-mono text-neutral-500">#{idx + 1}</td>
+                  <td className="py-2 pr-3 text-neutral-500">Encuestado {idx + 1}</td>
                   <td className="py-2 pr-3 font-semibold text-neutral-700">{r.participacionRaw}</td>
                   <td className="py-2 pr-3 text-neutral-600">
                     {r.formatAns || "-"}
