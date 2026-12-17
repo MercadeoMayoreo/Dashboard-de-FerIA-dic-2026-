@@ -15,7 +15,7 @@ import {
   BLOQUE_D_CONTENIDOS,
   BLOQUE_D_RECURSOS
 } from "./data";
-import { getQuestionValue, normalizeCompact, normalizeText } from "./googleService";
+import { normalizeCompact, normalizeText } from "./googleService";
 
 export interface CriterionMetric {
   label: string;
@@ -77,15 +77,15 @@ export function isNoAppliesValue(val: string): boolean {
 
 export function isAffirmative(val: string): boolean {
   const norm = normalizeText(val || "");
-  return norm === "si" || norm.startsWith("si ") || norm.startsWith("siempre");
+  return norm === "si";
 }
 
 function getUniqueRespondentKey(row: FerIASurveyRow, fallbackIndex: number): string {
-  const mail = normalizeText(row.correo || "");
+  const mail = (row.correo || "").trim().toLowerCase();
   if (mail && mail.includes("@")) return `mail:${mail}`;
   const respId = normalizeText(row.respondentId || "");
   if (respId) return `resp:${respId}`;
-  const subId = normalizeText(row.submissionId || "");
+  const subId = (row.submissionId || "").trim().toLowerCase();
   if (subId && !subId.startsWith("sub-")) return `sub:${subId}`;
   return `row:${row.rowIndex ?? fallbackIndex}`;
 }
@@ -148,9 +148,6 @@ export function evaluateCriteria(
           matchedRaw = String(v ?? "").trim();
           break;
         }
-      }
-      if (!matchedRaw) {
-        matchedRaw = getQuestionValue(row, `[${criterion}]`);
       }
 
       if (!matchedRaw) {
@@ -290,7 +287,10 @@ export function evaluateMultiSelect(
       }
     }
 
-    const mainVal = getQuestionValue(row, questionStem);
+    const mainVal = Object.entries(row.raw || {}).find(([key]) => {
+      const stem = normalizeCompact(key.split("?")[0]);
+      return stem.includes(stemCompact) && !key.split("?").slice(1).join("?").replace(/\(M[aá]ximo[^)]*\)/gi, "").trim();
+    })?.[1] || "";
     if (mainVal && !mainVal.startsWith("http") && !isIgnoredPlaceholderValue(mainVal)) {
       const tokens = mainVal
         .split(/\r?\n|;|,(?![^(]*\))/)
@@ -352,46 +352,7 @@ export function evaluateMultiSelect(
 }
 
 function rowRequiresSupportForInitiative(row: FerIASurveyRow): boolean {
-  for (const [colName, colVal] of Object.entries(row.raw || {})) {
-    const cleanVal = String(colVal ?? "").trim();
-    if (!cleanVal || isIgnoredPlaceholderValue(cleanVal)) continue;
-
-    const colNorm = normalizeText(colName);
-    const valNorm = normalizeText(cleanVal);
-
-    const isInitiativeAccompanimentField =
-      (colNorm.includes("acompanamiento") || colNorm.includes("asesoria")) &&
-      (colNorm.includes("iniciativa") ||
-        colNorm.includes("presentar") ||
-        colNorm.includes("proxima") ||
-        colNorm.includes("edicion"));
-
-    if (isInitiativeAccompanimentField) {
-      const isNegativeOrNoNeed =
-        valNorm === "no" ||
-        valNorm.startsWith("no ") ||
-        valNorm.includes("no requiero") ||
-        valNorm.includes("no necesito");
-
-      if (!isNegativeOrNoNeed) {
-        return true;
-      }
-    }
-
-    if (
-      valNorm.includes("acompanamiento") &&
-      (valNorm.includes("iniciativa") ||
-        valNorm.includes("presentar") ||
-        valNorm.includes("proxima")) &&
-      !valNorm.startsWith("no ") &&
-      !valNorm.includes("no requiero") &&
-      !valNorm.includes("no necesito")
-    ) {
-      return true;
-    }
-  }
-
-  return false;
+  return normalizeText(row.presentarProximaEdicion) === "necesito acompanamiento";
 }
 
 export function buildSurveyAnalytics(rows: FerIASurveyRow[]) {
@@ -503,6 +464,7 @@ export function buildSurveyAnalytics(rows: FerIASurveyRow[]) {
     futureResources,
     interestedCount: interestedRows.length,
     needsSupportCount: needsSupportRows.length,
+    validIntentCount: uniqueRespondents.filter(r => ["si", "no", "prefiero participar como oyente", "necesito acompanamiento"].includes(normalizeText(r.presentarProximaEdicion))).length,
     nonPartInterestedCount: nonPartInterested.length,
     validSuggestionsCount: validSuggestions.length
   };
