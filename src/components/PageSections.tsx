@@ -1,4 +1,4 @@
-/**
+**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -297,11 +297,6 @@ export function PanoramaGeneralView({
         `mejora solicitada: ${topImp.option} (${topImp.pctOfValidRespondents}%)`
       );
     }
-    if (analytics.validSuggestionsCount > 0) {
-      parts.push(
-        `respaldado por ${formatColaboradores(analytics.validSuggestionsCount)} con sugerencias abiertas`
-      );
-    }
     return parts;
   }, [analytics]);
 
@@ -330,7 +325,7 @@ export function PanoramaGeneralView({
             {formatEscala(analytics.attendeeEval.overallExactAvg)}
           </div>
           <p className="text-[10px] text-neutral-500 mt-1">
-            {formatColaboradores(analytics.attendees.length)}
+            {formatColaboradores(analytics.attendeeEval.respondentBaseCount)}
           </p>
         </div>
 
@@ -340,7 +335,7 @@ export function PanoramaGeneralView({
             {formatEscala(analytics.exhibitorEval.overallExactAvg)}
           </div>
           <p className="text-[10px] text-neutral-500 mt-1">
-            {formatColaboradores(analytics.exhibitors.length)}
+            {formatColaboradores(analytics.exhibitorEval.respondentBaseCount)}
           </p>
         </div>
 
@@ -348,8 +343,8 @@ export function PanoramaGeneralView({
           <span className="text-[11px] font-semibold text-neutral-600">Interés en presentar</span>
           <div className="text-2xl font-bold text-neutral-700 mt-1">{analytics.interestedCount}</div>
           <p className="text-[10px] text-neutral-500 mt-1">
-            {analytics.totalRespondents > 0
-              ? `${Math.round((analytics.interestedCount / analytics.totalRespondents) * 100)}% de encuestados`
+            {analytics.validIntentCount > 0
+              ? `${Math.round((analytics.interestedCount / analytics.validIntentCount) * 100)}% de respuestas válidas`
               : "0%"}
           </p>
         </div>
@@ -498,7 +493,7 @@ export function EvaluacionExperienciaView({
                 : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
             }`}
           >
-            Asistentes ({formatColaboradores(analytics.attendees.length)})
+            Asistentes ({formatColaboradores(analytics.attendeeEval.respondentBaseCount)})
           </button>
           <button
             type="button"
@@ -509,7 +504,7 @@ export function EvaluacionExperienciaView({
                 : "bg-white text-neutral-600 border-neutral-200 hover:bg-neutral-50"
             }`}
           >
-            Expositores ({formatColaboradores(analytics.exhibitors.length)})
+            Expositores ({formatColaboradores(analytics.exhibitorEval.respondentBaseCount)})
           </button>
         </div>
 
@@ -553,7 +548,7 @@ export function EvaluacionExperienciaView({
                   {formatEscala(analytics.attendeeEval.overallExactAvg)}
                 </div>
                 <p className="text-[10px] text-neutral-500 mt-1">
-                  {formatColaboradores(analytics.attendees.length)}
+                  {formatColaboradores(analytics.attendeeEval.respondentBaseCount)}
                 </p>
               </div>
               <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
@@ -614,7 +609,7 @@ export function EvaluacionExperienciaView({
                 {formatEscala(analytics.exhibitorEval.overallExactAvg)}
               </div>
               <p className="text-[10px] text-neutral-500 mt-1">
-                {formatColaboradores(analytics.exhibitors.length)}
+                {formatColaboradores(analytics.exhibitorEval.respondentBaseCount)}
               </p>
             </div>
             <div className="bg-white border border-neutral-200 rounded-xl p-4 shadow-xs">
@@ -702,7 +697,7 @@ export function BarrerasOportunidadesView({
     return modes.map((m) => {
       const subset = analytics.uniqueRespondents.filter((r) => r.mode === m.key);
       const siCount = subset.filter((r) =>
-        normalizeText(r.presentarProximaEdicion).startsWith("si")
+        normalizeText(r.presentarProximaEdicion) === "si"
       ).length;
       return {
         label: m.label,
@@ -713,7 +708,7 @@ export function BarrerasOportunidadesView({
   }, [analytics.uniqueRespondents]);
 
   const nonPartInterestedList = analytics.nonParticipants.filter((r) =>
-    normalizeText(r.presentarProximaEdicion).startsWith("si")
+    normalizeText(r.presentarProximaEdicion) === "si"
   );
 
   const otherBarrierNotes = Array.from(
@@ -825,7 +820,7 @@ export function ProximaFeriaView({
 
     suggestions.forEach((txt) => {
       const n = normalizeText(txt);
-      if (n.includes("taller") || n.includes("demo") || n.includes("tema") || n.includes("ia")) {
+      if (n.includes("taller") || n.includes("demo") || n.includes("tema") || /\bia\b/.test(n)) {
         buckets["Contenidos, talleres y demos"] += 1;
       } else if (n.includes("hora") || n.includes("tiempo") || n.includes("agenda")) {
         buckets["Horarios, agenda y duración"] += 1;
