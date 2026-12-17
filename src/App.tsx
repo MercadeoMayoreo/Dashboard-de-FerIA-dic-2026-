@@ -65,7 +65,7 @@ export default function App() {
         } else {
           setSheetData(SAMPLE_FERIA_DATA);
           setIsUsingDemo(true);
-          setErrorMsg("No se encontraron filas válidas en la hoja; se muestran datos de referencia.");
+          setErrorMsg("No se encontraron respuestas válidas en la hoja; se muestran datos de referencia.");
         }
       })
       .catch(() => {
@@ -124,7 +124,7 @@ export default function App() {
                   <span>Modo de demostración (sin conexión directa a planilla pública)</span>
                 ) : (
                   <span className="font-semibold text-neutral-700">
-                    Sincronizado en tiempo real con Google Sheets · {sheetData.length} registros
+                    Sincronizado en tiempo real con Google Sheets · {analytics.totalRespondents} encuestados
                   </span>
                 )}
               </div>
