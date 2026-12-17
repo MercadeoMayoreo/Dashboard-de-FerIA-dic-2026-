@@ -19,8 +19,10 @@ import { getQuestionValue, normalizeCompact, normalizeText } from "./googleServi
 
 export interface CriterionMetric {
   label: string;
+  exactAvg: number | null;
   avg: number | null;
-  validCount: number;
+  respondentCount: number;
+  ratingEntriesCount: number;
   noAppliesCount: number;
   missingCount: number;
   distribution: Record<1 | 2 | 3 | 4 | 5, number>;
@@ -78,19 +80,50 @@ export function isAffirmative(val: string): boolean {
   return norm === "si" || norm.startsWith("si ") || norm.startsWith("siempre");
 }
 
+function getUniqueRespondentKey(row: FerIASurveyRow, fallbackIndex: number): string {
+  const mail = normalizeText(row.correo || "");
+  if (mail && mail.includes("@")) return `mail:${mail}`;
+  const respId = normalizeText(row.respondentId || "");
+  if (respId) return `resp:${respId}`;
+  const subId = normalizeText(row.submissionId || "");
+  if (subId && !subId.startsWith("sub-")) return `sub:${subId}`;
+  return `row:${row.rowIndex ?? fallbackIndex}`;
+}
+
+export function deduplicateRespondents(rows: FerIASurveyRow[]): FerIASurveyRow[] {
+  const seen = new Set<string>();
+  const unique: FerIASurveyRow[] = [];
+
+  rows.forEach((row, idx) => {
+    const key = getUniqueRespondentKey(row, idx);
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(row);
+    }
+  });
+
+  return unique;
+}
+
 export function evaluateCriteria(
-  rows: FerIASurveyRow[],
+  uniqueRows: FerIASurveyRow[],
   criteria: readonly string[],
   questionPrefixHint: string
 ): {
   items: CriterionMetric[];
+  respondentBaseCount: number;
+  overallExactAvg: number | null;
   overallAvg: number | null;
-  totalValidRatings: number;
+  totalRatingEntries: number;
   totalNoApplies: number;
-  bestAspect: CriterionMetric | null;
-  worstAspect: CriterionMetric | null;
+  bestAspects: CriterionMetric[];
+  worstAspects: CriterionMetric[];
   hasData: boolean;
 } {
+  const respondentsWithAnyRating = new Set<string>();
+  let totalRatingEntries = 0;
+  let totalNoApplies = 0;
+
   const items: CriterionMetric[] = criteria.map((criterion) => {
     const dist: Record<1 | 2 | 3 | 4 | 5, number> = {
       1: 0,
@@ -107,7 +140,7 @@ export function evaluateCriteria(
     const critCompact = normalizeCompact(criterion);
     const hintCompact = normalizeCompact(questionPrefixHint);
 
-    rows.forEach((row) => {
+    uniqueRows.forEach((row, idx) => {
       let matchedRaw = "";
       for (const [k, v] of Object.entries(row.raw || {})) {
         const kc = normalizeCompact(k);
@@ -126,6 +159,7 @@ export function evaluateCriteria(
       }
       if (isNoAppliesValue(matchedRaw)) {
         noAppliesCount += 1;
+        totalNoApplies += 1;
         return;
       }
       if (isIgnoredPlaceholderValue(matchedRaw)) {
@@ -136,17 +170,23 @@ export function evaluateCriteria(
       const rating = parseRating1To5(matchedRaw);
       if (rating !== null && rating >= 1 && rating <= 5) {
         validCount += 1;
+        totalRatingEntries += 1;
         sum += rating;
         dist[rating as 1 | 2 | 3 | 4 | 5] += 1;
+        respondentsWithAnyRating.add(getUniqueRespondentKey(row, idx));
       } else {
         missingCount += 1;
       }
     });
 
+    const exactAvg = validCount > 0 ? sum / validCount : null;
+
     return {
       label: criterion,
-      avg: validCount > 0 ? Number((sum / validCount).toFixed(2)) : null,
-      validCount,
+      exactAvg,
+      avg: exactAvg !== null ? Number(exactAvg.toFixed(2)) : null,
+      respondentCount: validCount,
+      ratingEntriesCount: validCount,
       noAppliesCount,
       missingCount,
       distribution: dist
@@ -154,30 +194,49 @@ export function evaluateCriteria(
   });
 
   const ranked = [...items]
-    .filter((i) => i.avg !== null && i.validCount > 0)
-    .sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0));
+    .filter((i) => i.exactAvg !== null && i.respondentCount > 0)
+    .sort((a, b) => (b.exactAvg ?? 0) - (a.exactAvg ?? 0));
 
-  const totalValidRatings = items.reduce((acc, i) => acc + i.validCount, 0);
-  const totalNoApplies = items.reduce((acc, i) => acc + i.noAppliesCount, 0);
-  const weightedSum = items.reduce(
-    (acc, i) => acc + (i.avg !== null ? i.avg * i.validCount : 0),
-    0
-  );
+  let bestAspects: CriterionMetric[] = [];
+  let worstAspects: CriterionMetric[] = [];
+
+  if (ranked.length > 0) {
+    const maxExact = ranked[0].exactAvg as number;
+    const minExact = ranked[ranked.length - 1].exactAvg as number;
+    bestAspects = ranked.filter(
+      (i) => i.exactAvg !== null && Math.abs((i.exactAvg as number) - maxExact) < 1e-9
+    );
+    worstAspects = ranked.filter(
+      (i) => i.exactAvg !== null && Math.abs((i.exactAvg as number) - minExact) < 1e-9
+    );
+  }
+
+  let overallExactSum = 0;
+  let overallEntries = 0;
+  items.forEach((i) => {
+    if (i.exactAvg !== null && i.ratingEntriesCount > 0) {
+      overallExactSum += i.exactAvg * i.ratingEntriesCount;
+      overallEntries += i.ratingEntriesCount;
+    }
+  });
+
+  const overallExactAvg = overallEntries > 0 ? overallExactSum / overallEntries : null;
 
   return {
     items,
-    overallAvg:
-      totalValidRatings > 0 ? Number((weightedSum / totalValidRatings).toFixed(2)) : null,
-    totalValidRatings,
+    respondentBaseCount: respondentsWithAnyRating.size,
+    overallExactAvg,
+    overallAvg: overallExactAvg !== null ? Number(overallExactAvg.toFixed(2)) : null,
+    totalRatingEntries,
     totalNoApplies,
-    bestAspect: ranked.length > 0 ? ranked[0] : null,
-    worstAspect: ranked.length > 0 ? ranked[ranked.length - 1] : null,
-    hasData: totalValidRatings > 0
+    bestAspects,
+    worstAspects,
+    hasData: respondentsWithAnyRating.size > 0 && overallExactAvg !== null
   };
 }
 
 export function evaluateMultiSelect(
-  rows: FerIASurveyRow[],
+  uniqueRows: FerIASurveyRow[],
   options: readonly string[],
   questionStem: string,
   maxAllowed?: number
@@ -193,7 +252,7 @@ export function evaluateMultiSelect(
   let inconsistencyCount = 0;
   const stemCompact = normalizeCompact(questionStem);
 
-  rows.forEach((row) => {
+  uniqueRows.forEach((row) => {
     const selectedForRow = new Set<string>();
 
     for (const [colName, colVal] of Object.entries(row.raw || {})) {
@@ -292,24 +351,82 @@ export function evaluateMultiSelect(
   };
 }
 
+function rowRequiresSupport(row: FerIASurveyRow): boolean {
+  const supportKeywords = [
+    "apoyo",
+    "acompanamiento",
+    "asesoria",
+    "orientacion",
+    "ensayo",
+    "preparacion"
+  ];
+
+  for (const [colName, colVal] of Object.entries(row.raw || {})) {
+    const cleanVal = String(colVal ?? "").trim();
+    if (!cleanVal || isIgnoredPlaceholderValue(cleanVal)) continue;
+
+    const colNorm = normalizeText(colName);
+    const valNorm = normalizeText(cleanVal);
+
+    const isSupportQuestion =
+      colNorm.includes("apoyo te habria permitido") ||
+      colNorm.includes("asesoria para desarrollar") ||
+      colNorm.includes("acompanamiento");
+
+    if (isSupportQuestion) {
+      const isExplicitNoSupport =
+        valNorm.includes("no necesite") ||
+        valNorm.includes("no requiero") ||
+        valNorm === "no" ||
+        valNorm === "ninguno";
+
+      if (!isExplicitNoSupport) {
+        return true;
+      }
+    }
+
+    if (
+      supportKeywords.some((kw) => valNorm.includes(kw)) &&
+      !valNorm.includes("no necesite") &&
+      !valNorm.includes("no requiero")
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 export function buildSurveyAnalytics(rows: FerIASurveyRow[]) {
-  const attendees = rows.filter((r) => r.mode === "asisti" || r.mode === "ambos");
-  const exhibitors = rows.filter((r) => r.mode === "expuse" || r.mode === "ambos");
-  const nonParticipants = rows.filter((r) => r.mode === "no_participe");
+  const uniqueRespondents = deduplicateRespondents(rows);
+
+  const attendees = uniqueRespondents.filter(
+    (r) => r.mode === "asisti" || r.mode === "ambos"
+  );
+  const exhibitors = uniqueRespondents.filter(
+    (r) => r.mode === "expuse" || r.mode === "ambos"
+  );
+  const nonParticipants = uniqueRespondents.filter(
+    (r) => r.mode === "no_participe"
+  );
 
   const modeCounts: Record<ParticipationMode, number> = {
-    asisti: rows.filter((r) => r.mode === "asisti").length,
-    expuse: rows.filter((r) => r.mode === "expuse").length,
-    ambos: rows.filter((r) => r.mode === "ambos").length,
+    asisti: uniqueRespondents.filter((r) => r.mode === "asisti").length,
+    expuse: uniqueRespondents.filter((r) => r.mode === "expuse").length,
+    ambos: uniqueRespondents.filter((r) => r.mode === "ambos").length,
     no_participe: nonParticipants.length
   };
 
   const participatedCount =
     modeCounts.asisti + modeCounts.expuse + modeCounts.ambos;
   const participatedPct =
-    rows.length > 0 ? Math.round((participatedCount / rows.length) * 100) : 0;
+    uniqueRespondents.length > 0
+      ? Math.round((participatedCount / uniqueRespondents.length) * 100)
+      : 0;
   const nonParticipatedPct =
-    rows.length > 0 ? Math.round((modeCounts.no_participe / rows.length) * 100) : 0;
+    uniqueRespondents.length > 0
+      ? Math.round((modeCounts.no_participe / uniqueRespondents.length) * 100)
+      : 0;
 
   const attendeeEval = evaluateCriteria(
     attendees,
@@ -346,36 +463,32 @@ export function buildSurveyAnalytics(rows: FerIASurveyRow[]) {
   );
 
   const futureContents = evaluateMultiSelect(
-    rows,
+    uniqueRespondents,
     BLOQUE_D_CONTENIDOS,
     "gustaria encontrar en las proximas ediciones",
     4
   );
   const futureResources = evaluateMultiSelect(
-    rows,
+    uniqueRespondents,
     BLOQUE_D_RECURSOS,
     "recursos te gustaria tener disponibles"
   );
 
-  const interestedRows = rows.filter((r) => isAffirmative(r.presentarProximaEdicion));
-  const needsSupportRows = rows.filter((r) => {
-    const apoyo = getQuestionValue(r, "apoyo te habría permitido");
-    const asesoria = getQuestionValue(r, "asesoría para desarrollar");
-    const hasValidApoyo =
-      Boolean(apoyo) &&
-      !isIgnoredPlaceholderValue(apoyo) &&
-      !normalizeText(apoyo).includes("no necesite");
-    const hasValidAsesoria =
-      Boolean(asesoria) && !isIgnoredPlaceholderValue(asesoria);
-    return hasValidApoyo || hasValidAsesoria;
-  });
-
+  const interestedRows = uniqueRespondents.filter((r) =>
+    isAffirmative(r.presentarProximaEdicion)
+  );
+  const needsSupportRows = uniqueRespondents.filter(rowRequiresSupport);
   const nonPartInterested = nonParticipants.filter((r) =>
     isAffirmative(r.presentarProximaEdicion)
   );
 
+  const validSuggestions = uniqueRespondents
+    .map((r) => r.sugerenciaMejora)
+    .filter((s) => !isIgnoredPlaceholderValue(s));
+
   return {
-    totalRows: rows.length,
+    totalRespondents: uniqueRespondents.length,
+    uniqueRespondents,
     modeCounts,
     participatedCount,
     participatedPct,
@@ -393,6 +506,7 @@ export function buildSurveyAnalytics(rows: FerIASurveyRow[]) {
     futureResources,
     interestedCount: interestedRows.length,
     needsSupportCount: needsSupportRows.length,
-    nonPartInterestedCount: nonPartInterested.length
+    nonPartInterestedCount: nonPartInterested.length,
+    validSuggestionsCount: validSuggestions.length
   };
 }
