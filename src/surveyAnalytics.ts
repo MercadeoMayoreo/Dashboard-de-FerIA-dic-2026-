@@ -351,16 +351,7 @@ export function evaluateMultiSelect(
   };
 }
 
-function rowRequiresSupport(row: FerIASurveyRow): boolean {
-  const supportKeywords = [
-    "apoyo",
-    "acompanamiento",
-    "asesoria",
-    "orientacion",
-    "ensayo",
-    "preparacion"
-  ];
-
+function rowRequiresSupportForInitiative(row: FerIASurveyRow): boolean {
   for (const [colName, colVal] of Object.entries(row.raw || {})) {
     const cleanVal = String(colVal ?? "").trim();
     if (!cleanVal || isIgnoredPlaceholderValue(cleanVal)) continue;
@@ -368,27 +359,33 @@ function rowRequiresSupport(row: FerIASurveyRow): boolean {
     const colNorm = normalizeText(colName);
     const valNorm = normalizeText(cleanVal);
 
-    const isSupportQuestion =
-      colNorm.includes("apoyo te habria permitido") ||
-      colNorm.includes("asesoria para desarrollar") ||
-      colNorm.includes("acompanamiento");
+    const isInitiativeAccompanimentField =
+      (colNorm.includes("acompanamiento") || colNorm.includes("asesoria")) &&
+      (colNorm.includes("iniciativa") ||
+        colNorm.includes("presentar") ||
+        colNorm.includes("proxima") ||
+        colNorm.includes("edicion"));
 
-    if (isSupportQuestion) {
-      const isExplicitNoSupport =
-        valNorm.includes("no necesite") ||
-        valNorm.includes("no requiero") ||
+    if (isInitiativeAccompanimentField) {
+      const isNegativeOrNoNeed =
         valNorm === "no" ||
-        valNorm === "ninguno";
+        valNorm.startsWith("no ") ||
+        valNorm.includes("no requiero") ||
+        valNorm.includes("no necesito");
 
-      if (!isExplicitNoSupport) {
+      if (!isNegativeOrNoNeed) {
         return true;
       }
     }
 
     if (
-      supportKeywords.some((kw) => valNorm.includes(kw)) &&
-      !valNorm.includes("no necesite") &&
-      !valNorm.includes("no requiero")
+      valNorm.includes("acompanamiento") &&
+      (valNorm.includes("iniciativa") ||
+        valNorm.includes("presentar") ||
+        valNorm.includes("proxima")) &&
+      !valNorm.startsWith("no ") &&
+      !valNorm.includes("no requiero") &&
+      !valNorm.includes("no necesito")
     ) {
       return true;
     }
@@ -477,7 +474,7 @@ export function buildSurveyAnalytics(rows: FerIASurveyRow[]) {
   const interestedRows = uniqueRespondents.filter((r) =>
     isAffirmative(r.presentarProximaEdicion)
   );
-  const needsSupportRows = uniqueRespondents.filter(rowRequiresSupport);
+  const needsSupportRows = uniqueRespondents.filter(rowRequiresSupportForInitiative);
   const nonPartInterested = nonParticipants.filter((r) =>
     isAffirmative(r.presentarProximaEdicion)
   );
