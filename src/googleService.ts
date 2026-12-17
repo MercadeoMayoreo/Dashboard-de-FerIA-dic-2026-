@@ -89,7 +89,7 @@ export const parseSheetData = (values: any[][]): FerIASurveyRow[] => {
       (h) => h.includes("comoparticipaste") || h.includes("participaste")
     ),
     presentarProxima: findCol(
-      (h) => h.includes("presentarunainiciativa") || h.includes("proximaedicion")
+      (h) => h === "4tegustariapresentarunainiciativaenunaproximaedicion" || h === "tegustariapresentarunainiciativaenunaproximaedicion"
     ),
     comoDesarrollar: findCol(
       (h) =>
@@ -97,7 +97,7 @@ export const parseSheetData = (values: any[][]): FerIASurveyRow[] => {
         h.includes("desarrollaranlasproximas")
     ),
     sugerencia: findCol(
-      (h) => h.includes("sugerencia") || h.includes("mejorarlasproximas")
+      (h) => h.includes("sugerencianosdariasparamejorarlasproximasediciones")
     )
   };
 
@@ -129,6 +129,7 @@ export const parseSheetData = (values: any[][]): FerIASurveyRow[] => {
     const submittedAt = getAt(colIndex.submittedAt, 2) || "-";
     const correo = getAt(colIndex.correo, 3) || "";
     const participacionRaw = getAt(colIndex.participacion, 4) || "Sin especificar";
+    if (!["asisti", "expuse", "asisti y expuse", "no participe"].includes(normalizeText(participacionRaw))) continue;
     const mode = classifyParticipationMode(participacionRaw);
 
     const draft: FerIASurveyRow = {
@@ -146,14 +147,12 @@ export const parseSheetData = (values: any[][]): FerIASurveyRow[] => {
     };
 
     const presentarProximaEdicion =
-      getAt(colIndex.presentarProxima, -1) ||
-      getQuestionValue(draft, "presentar una iniciativa");
+      getAt(colIndex.presentarProxima, -1);
     const comoDesarrollarProximas =
       getAt(colIndex.comoDesarrollar, -1) ||
       getQuestionValue(draft, "desarrollaran las próximas ediciones");
     const sugerenciaMejora =
-      getAt(colIndex.sugerencia, -1) ||
-      getQuestionValue(draft, "sugerencia nos darías");
+      getAt(colIndex.sugerencia, -1);
 
     rows.push({
       ...draft,
